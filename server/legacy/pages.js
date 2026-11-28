@@ -20,15 +20,11 @@
 import { Router } from 'express';
 import {
   esc, q, isVideoId, layout, errorPage, videoRow, channelRow, playlistRow, listTable, videoThumb,
-  formatDescription, putToken, getToken, readPrefs, prefsCookie, parseCookies,
+  formatDescription, putToken, getToken, readPrefs, prefsCookie, parseCookies, baseUrl,
 } from './html.js';
 import { shouldUseLite } from './ua.js';
 import { playerHtml, pickPlayer } from './player.js';
 import mediaRouter from './media.js';
-import {
-  esc, q, isVideoId, layout, errorPage, videoRow, channelRow, playlistRow, listTable, videoThumb,
-  formatDescription, putToken, getToken, readPrefs, prefsCookie, parseCookies, baseUrl,
-} from './html.js';
 
 const router = Router();
 
