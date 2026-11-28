@@ -25,6 +25,10 @@ import {
 import { shouldUseLite } from './ua.js';
 import { playerHtml, pickPlayer } from './player.js';
 import mediaRouter from './media.js';
+import {
+  esc, q, isVideoId, layout, errorPage, videoRow, channelRow, playlistRow, listTable, videoThumb,
+  formatDescription, putToken, getToken, readPrefs, prefsCookie, parseCookies, baseUrl,
+} from './html.js';
 
 const router = Router();
 
@@ -90,7 +94,7 @@ router.get('/watch', guard(async (req, res, ctx) => {
   const d = await req.extractor.getVideoDetail(id, list);
   if (!d || d.error) throw new Error((d && d.error) || 'Could not load video');
   const mode = pickPlayer(ctx.ua, ctx.prefs, ctx.ruffle);
-  const base = (req.protocol || 'http') + '://' + req.headers.host;
+  const base = baseUrl(req);
   const player = playerHtml({ mode, id, base, poster: base + videoThumb(id) });
   const a = d.author || {};
   const stats = [d.views, d.publishDate, d.likes && d.likes !== '0' ? d.likes + ' likes' : ''].filter(Boolean).map(esc).join(' &middot; ');

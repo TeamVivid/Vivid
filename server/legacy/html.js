@@ -22,6 +22,14 @@ import { version } from '../version.js';
 export const esc = (s) => String(s == null ? '' : s)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 export const q = (s) => encodeURIComponent(String(s == null ? '' : s));
+export function baseUrl(req) {
+  const raw = String(req.headers.host || '').trim();
+  const m = raw.match(/^(\[[^\]]+\]|[^:]*)(?::\d+)?$/);
+  const host = (m && m[1]) || 'localhost';
+  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim();
+  const isLocal = /^(localhost|127(\.\d+){3}|\[::1\])$/i.test(host);
+  return proto + '://' + host + (isLocal ? ':' + (Number(process.env.PORT) || 3067) : '');
+}
 export const isVideoId = (id) => /^[\w-]{11}$/.test(String(id || ''));
 
 export function proxyImg(url) {
