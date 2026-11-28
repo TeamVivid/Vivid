@@ -71,7 +71,7 @@ async function transcode(req, res, id, preset) {
   let duration = 0;
   try { ({ url, duration } = await getItag18Info(req.extractor, id)); } catch (e) { return res.status(502).send(e.message); }
 
-  const input = `${proxyStreamPath(url)}`;
+  const input = `/${proxyStreamPath(url)}`;
   const enc = [
     '-vf', `scale=-2:${preset.h}`, '-r', preset.fps,
     '-c:v', 'flv1', '-b:v', preset.v, '-g', '30',
