@@ -20,6 +20,9 @@ const routes = {};
 let currentCleanup = null;
 let routeId = 0;
 
+let restoreHook = null;
+export const setRestoreHook = (fn) => { restoreHook = fn; };
+
 export function route(pattern, handler) {
   routes[pattern] = handler;
 }
@@ -39,10 +42,20 @@ export async function handleRoute() {
     currentCleanup = null;
   }
 
+  const restored = restoreHook?.(hash);
+  if (restored) {
+    document.body.classList.remove('embed-mode');
+    document.getElementById('app').replaceChildren(restored.page);
+    currentCleanup = restored.leave;
+    window.scrollTo(0, 0);
+    return;
+  }
+
   const app = document.createElement('div');
   app.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
   document.getElementById('app').replaceChildren(app);
   document.body.classList.toggle('embed-mode', hash.startsWith('/embed/'));
+  document.body.classList.toggle('route-watch', hash.startsWith('/watch'));
 
   const [pattern] = Object.keys(routes).filter(p => matchRoute(p, hash) !== null);
   const handler = routes[pattern] || routes['/'];

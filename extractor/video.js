@@ -22,6 +22,7 @@ import { getTextFromObject, getAttributedText, parseSuccinctVideo, parseSuccinct
 import fetch from 'node-fetch';
 import https from 'node:https';
 import { parseStoryboards } from './storyboards.js';
+import { parseHeatmap } from './heatmap.js';
 import { WEB } from './constants.js';
 
   function findKey(node, key) {
@@ -239,7 +240,7 @@ import { WEB } from './constants.js';
     return sections;
   }
 
-  export async function getVideoDetail(client, videoId, playlistId = null) {
+  async function getVideoDetailOnce(client, videoId, playlistId = null) {
     const result = {
       videoId,
       url: `/watch?v=${videoId}`,
@@ -267,6 +268,7 @@ import { WEB } from './constants.js';
       },
       playlist: null,
       storyboards: null,
+      heatmap: null,
       error: '',
     };
 
@@ -286,6 +288,7 @@ import { WEB } from './constants.js';
       }
       const [nextData, webNextData, playerData, plData] = await Promise.all(promises);
       result.storyboards = parseStoryboards(nextData.playerResponse?.storyboards || nextData.storyboards);
+      result.heatmap = parseHeatmap(nextData, webNextData);
       const watchNext = nextData?.contents?.singleColumnWatchNextResults;
 
       if (!watchNext) {
@@ -587,6 +590,34 @@ import { WEB } from './constants.js';
     }
 
     return result;
+  }
+
+  const DETAIL_MAX_RETRIES = 3;
+
+  function detailIncomplete(r) {
+    const noLikes = (!r.likes || r.likes === '0') && !r.likesExact;
+    const noAuthor = !r.author?.name;
+    return !!r.error || noLikes || noAuthor;
+  }
+
+  function detailScore(r) {
+    return (r.error ? 0 : 1) + (r.author?.name ? 1 : 0) + ((r.likes && r.likes !== '0') || r.likesExact ? 1 : 0);
+  }
+
+  export async function getVideoDetail(client, videoId, playlistId = null) {
+    let best = null;
+    for (let attempt = 0; attempt <= DETAIL_MAX_RETRIES; attempt++) {
+      if (attempt > 0) await new Promise(r => setTimeout(r, 300 * attempt));
+      let r;
+      try {
+        r = await getVideoDetailOnce(client, videoId, playlistId);
+      } catch (e) {
+        continue;
+      }
+      if (!best || detailScore(r) > detailScore(best)) best = r;
+      if (!detailIncomplete(r)) return r;
+    }
+    return best || { error: 'Could not load video details' };
   }
 
   export default { getVideoDetail, loadMoreSuggestions };

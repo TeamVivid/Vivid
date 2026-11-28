@@ -17,6 +17,8 @@
  */
 
 
+import { SEGMENT_RETRIES, isValidFmp4Segment, corruptError } from './segmentCheck.js';
+
 const AHEAD_S = 30;
 const BEHIND_S = 30;
 const CHUNK_BYTES = 1024 * 1024;
@@ -88,8 +90,9 @@ function parseMp4Index(buf) {
 }
 
 export class DashMediaSourcePlayer {
-  constructor({ video, videoFmt, audioFmt }) {
+  constructor({ video, videoFmt, audioFmt, onFatal }) {
     this.video = video;
+    this.onFatal = onFatal;
     this.fmts = [videoFmt, audioFmt];
     this.tracks = [];
     this.abort = new AbortController();
@@ -114,8 +117,9 @@ export class DashMediaSourcePlayer {
 
     this.fmts.forEach((fmt, n) => {
       const sb = this.mediaSource.addSourceBuffer(fmt.mimeType);
-      const t = { url: fmt.url, sb, queue: [indexes[n].initData], segs: indexes[n].segs, busy: false, retryAt: 0 };
+      const t = { url: fmt.url, sb, queue: [indexes[n].initData], segs: indexes[n].segs, busy: false, retryAt: 0, retries: new Map() };
       sb.addEventListener('updateend', () => this.pump(t));
+      sb.addEventListener('error', () => this.fatal(corruptError('SourceBuffer decode error')));
       this.tracks.push(t);
     });
     this.tracks.forEach(t => this.pump(t));
@@ -170,20 +174,38 @@ export class DashMediaSourcePlayer {
     try {
       const data = await fetchRange(t.url, t.segs[i].byteStart, t.segs[j].byteEnd, this.abort.signal);
       if (this.destroyed) return;
+      const expected = t.segs[j].byteEnd - t.segs[i].byteStart + 1;
+      if (data.length !== expected || !isValidFmp4Segment(data)) {
+        throw corruptError(`Corrupt segment ${i}-${j} (${data.length}/${expected} bytes)`);
+      }
+      t.retries.delete(i);
       t.queue.push(data);
       this.pump(t);
       this.failures = 0;
     } catch (e) {
       if (e.name === 'AbortError') return;
       console.warn('[DASH]', e.message);
-      t.retryAt = Date.now() + 2000;
-      if (++this.failures >= 6) {
-        this.destroyed = true;
-        this.video.dispatchEvent(new ErrorEvent('error', { message: e.message }));
+      if (e.corrupt) {
+        const n = (t.retries.get(i) || 0) + 1;
+        t.retries.set(i, n);
+        if (n <= SEGMENT_RETRIES) {
+          console.warn(`[DASH] retrying segment ${i} (${n}/${SEGMENT_RETRIES})`);
+          t.retryAt = Date.now() + 300 * n;
+          return;
+        }
+        return this.fatal(new Error(`Segment ${i} still corrupt after ${SEGMENT_RETRIES} retries`));
       }
+      t.retryAt = Date.now() + 2000;
+      if (++this.failures >= 6) this.fatal(e);
     } finally {
       t.busy = false;
     }
+  }
+
+  fatal(e) {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    if (!this.onFatal?.(e)) this.video.dispatchEvent(new ErrorEvent('error', { message: e.message }));
   }
 
   async tick() {

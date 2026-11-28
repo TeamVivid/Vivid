@@ -28,6 +28,13 @@ import { SabrMediaSourcePlayer } from '../sabrPlayer.js';
 import { DashMediaSourcePlayer } from '../dashPlayer.js';
 import { startLiveChat } from '../liveChat.js';
 import { videoMenuButton } from '../videoMenu.js';
+import { icon } from '../icons.js';
+import { setupPlayerSettingsMenu } from '../playerSettingsMenu.js';
+import { setupPlayerContextMenu } from '../playerContextMenu.js';
+import { setupPlayerTouch } from '../playerTouch.js';
+import { openMini, closeMini, miniActive, isPhone, browseHash } from '../miniPlayer.js';
+import { formatViews, formatPublished } from '../format.js';
+import { VIDEO_CODECS, AUDIO_CODECS, audioCodec, buildQualityMap, codecTag, parseTimeParam } from '../codecs.js';
 import { downloadAdaptive, downloadSabr, fetchStreamBlob, muxBlobs, DOWNLOAD_FORMATS } from '../downloader.js';
 
 let vjsPlayer = null;
@@ -69,6 +76,7 @@ let userVolume = typeof savedVolume.volume === 'number' ? Math.min(Math.max(save
 let userMuted = !!savedVolume.muted;
 
 function stopPlayback() {
+  closeMini(false);
   if (window.sabrPlayerInstance) {
     window.sabrPlayerInstance.destroy();
     window.sabrPlayerInstance = null;
@@ -100,14 +108,13 @@ window.seekVideo = function(seconds) {
 };
 
 const ICONS = {
-  thumbUp: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 9V5a3 3 0 00-3-3l-4 9v11h11.28a2 2 0 002-1.7l1.38-9a2 2 0 00-2-2.3H14z"/><path d="M7 22H4a2 2 0 01-2-2v-7a2 2 0 012-2h3"/></svg>`,
-  thumbDown: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 15v4a3 3 0 003 3l4-9V2H5.72a2 2 0 00-2 1.7l-1.38 9a2 2 0 002 2.3H10z"/><path d="M17 2h2.67A2.31 2.31 0 0122 4v7a2.31 2.31 0 01-2.33 2H17"/></svg>`,
-  comment: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>`,
-  pin: `<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M16 12V4h1V2H7v2h1v8l-2 2v2h5.2v6h1.6v-6H18v-2l-2-2z"/></svg>`,
-  heart: `<svg width="11" height="11" viewBox="0 0 24 24" fill="#f00"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg>`,
-  next: `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 15,12 5,21"/><rect x="17" y="3" width="2" height="18"/></svg>`,
-  shuffle: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>`,
-  listPlay: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>`,
+  thumbUp: icon('thumbUp', 16),
+  thumbDown: icon('thumbDown', 16),
+  comment: icon('comment', 14),
+  pin: icon('pin', 11),
+  heart: icon('heart', 11),
+  shuffle: icon('shuffle', 14),
+  listPlay: icon('playlists', 14),
 };
 
 function linkifyText(text) {
@@ -157,7 +164,7 @@ function linkifyComment(text) {
 export async function renderWatch(app, params) {
   const videoId = params.v;
   const listId = params.list || null;
-  const timestamp = parseInt(params.t) || 0;
+  const timestamp = parseTimeParam(params.t ?? params.start);
   if (!videoId) {
     app.innerHTML = '<div class="error-msg">No video ID provided</div>';
     return;
@@ -229,7 +236,7 @@ export async function renderWatch(app, params) {
     app.innerHTML = `<div class="error-msg">Stream Error: ${escapeHtml(streamsObj.error)}</div>`;
     return;
   }
-  if (streamsObj.isLivestream || !!streamsObj.hlsManifestUrl) {
+  if (streamsObj.isLivestream) {
     detailObj.isLivestream = true;
   }
   if (detailObj.title) {
@@ -242,10 +249,17 @@ export async function renderWatch(app, params) {
 
   const trackKey = (a) => `${a.audioTrackId || ''}|${a.displayName || ''}`;
 
+  const audioPref = appSettings.preferredAudioCodec;
+  const byAudioCodec = (list) => {
+    if (!audioPref || audioPref === 'auto') return null;
+    const matches = list.filter(a => audioCodec(a.mimeType) === audioPref);
+    return matches.length ? matches : null;
+  };
+
   const sabrAudioFor = (video, choice) => {
     const container = video?.mimeType.split(';')[0].split('/')[1];
     const sameContainer = video ? streamsObj.audioStreams.filter(a => a.mimeType.includes(`/${container}`)) : [];
-    const pool = sameContainer.length ? sameContainer : streamsObj.audioStreams;
+    const pool = byAudioCodec(streamsObj.audioStreams) || (sameContainer.length ? sameContainer : streamsObj.audioStreams);
     const track = (choice && pool.find(a => trackKey(a) === trackKey(choice)))
       || pool.find(a => a.isDefault) || pool.find(a => a.isOriginal) || pool[0];
     return pickAudioByQuality(pool.filter(a => trackKey(a) === trackKey(track)), audioQuality) || track;
@@ -258,11 +272,24 @@ export async function renderWatch(app, params) {
     if (next) location.hash = next;
     return !!next;
   };
+  let corruptRebuilds = 0;
+  const onPlayerFatal = (err, rebuild) => {
+    if (err?.corrupt && corruptRebuilds < 3 && app.isConnected) {
+      corruptRebuilds++;
+      console.warn(`[Player] corrupt data, rebuilding stream (${corruptRebuilds}/3)`);
+      setTimeout(() => { if (app.isConnected) rebuild(); }, 300 * corruptRebuilds);
+      return true;
+    }
+    return tryNextClient();
+  };
+  const videoPref = appSettings.preferredVideoCodec;
+  const sabrMap = buildQualityMap(streamsObj.videoStreams, videoPref) || streamsObj.qualityMap;
+  const directMap = buildQualityMap(streamsObj.videoStreams, videoPref, true) || streamsObj.qualityMap;
   if (streamsObj.sabr?.available && appSettings.trySabr && !isTvClient) {
-    if (streamsObj.qualityMap && Object.keys(streamsObj.qualityMap).length) {
-      for (const [res, stream] of Object.entries(streamsObj.qualityMap).sort((a,b)=>b[0]-a[0])) {
+    if (sabrMap && Object.keys(sabrMap).length) {
+      for (const [res, stream] of Object.entries(sabrMap).sort((a,b)=>b[0]-a[0])) {
         qualities.push({
-          label: `${res}p (SABR)`,
+          label: `${res}p${codecTag(stream)} (SABR)`,
           type: 'sabr',
           sabrInfo: { ...streamsObj.sabr, videoId },
           videoFmt: stream,
@@ -292,10 +319,11 @@ export async function renderWatch(app, params) {
       type: 'combined',
     });
   }
-  if (streamsObj.qualityMap) {
-    for (const [res, stream] of Object.entries(streamsObj.qualityMap).sort((a,b)=>b[0]-a[0])) {
-      if (stream.url && !qualities.some(q => q.label === `${res}p`)) {
-        qualities.push({ label: `${res}p`, url: stream.url, mimeType: stream.mimeType, audioUrl: streamsObj.bestAudio?.url, type: 'adaptive' });
+  if (directMap) {
+    for (const [res, stream] of Object.entries(directMap).sort((a,b)=>b[0]-a[0])) {
+      const label = `${res}p${codecTag(stream)}`;
+      if (stream.url && !qualities.some(q => q.label === label)) {
+        qualities.push({ label, url: stream.url, mimeType: stream.mimeType, audioUrl: streamsObj.bestAudio?.url, type: 'adaptive' });
       }
     }
   }
@@ -320,7 +348,7 @@ export async function renderWatch(app, params) {
     const sameTrack = all.filter(a => !track || trackKey(a) === trackKey(track));
     const pool = sameTrack.length ? sameTrack : all;
     const mp4 = pool.filter(a => (a.mimeType || '').includes('mp4'));
-    return pickAudioByQuality(mp4.length ? mp4 : pool, quality);
+    return pickAudioByQuality(byAudioCodec(pool) || (mp4.length ? mp4 : pool), quality);
   };
   const preferredAudio = directAudioFor(activeAudio, audioQuality) || activeAudio;
 
@@ -381,50 +409,25 @@ export async function renderWatch(app, params) {
   app.innerHTML = `
     <div class="watch-layout">
       <div class="watch-primary">
-        <div class="watch-player-wrapper${isAudioOnly ? ' audio-only-active' : ''}" style="position:relative;">
+        <div class="watch-player-wrapper${isAudioOnly ? ' audio-only-active' : ''}">
           <video id="vjs-video" class="video-js vjs-default-skin vjs-big-play-centered" controls preload="auto" width="100%" height="auto" poster="${posterUrl}"></video>
         </div>
 
         <div class="watch-info">
           <h1 class="watch-title">${escapeHtml(detailObj.title || '')}</h1>
           <div class="watch-meta">
-            ${detailObj.views ? `<span>${escapeHtml(detailObj.views)}</span>` : ''}
-            ${detailObj.publishDate ? `<span>${escapeHtml(detailObj.publishDate)}</span>` : ''}
+            ${detailObj.views ? `<span>${escapeHtml(formatViews(detailObj.views))}</span>` : ''}
+            ${detailObj.publishDate ? `<span>${escapeHtml(formatPublished(detailObj.publishDate))}</span>` : ''}
           </div>
           <div class="watch-likes">
-          <span class="watch-like-btn">${ICONS.thumbUp}<span>${escapeHtml(String(detailObj.likes || '0'))}</span></span>
-          <span class="watch-like-btn">${ICONS.thumbDown}<span>${escapeHtml(String(detailObj.dislikes || '0'))}</span></span>
-          <span id="share-btn" class="watch-like-btn" style="cursor: pointer; display: inline-flex; align-items: center; gap: 6px;">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="18" cy="5" r="3"></circle>
-              <circle cx="6" cy="12" r="3"></circle>
-              <circle cx="18" cy="19" r="3"></circle>
-              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
-              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
-            </svg>
-            <span>Share</span>
-          </span>
-          <span id="save-pl-btn" class="watch-like-btn" style="cursor: pointer; display: inline-flex; align-items: center; gap: 6px;">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>
-            </svg>
-            <span>Save</span>
-          </span>
-          <span id="download-btn" class="watch-like-btn" style="cursor: pointer; display: inline-flex; align-items: center; gap: 6px;" title="Download">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-              <polyline points="7 10 12 15 17 10"/>
-              <line x1="12" y1="15" x2="12" y2="3"/>
-            </svg>
-            <span>Download</span>
-          </span>
-          <span id="listen-mode-toggle" class="watch-like-btn" style="cursor: pointer; display: inline-flex; align-items: center; gap: 6px;" title="${isAudioOnly ? 'Switch to Video Mode' : 'Switch to Audio Only'}">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 18v-6a9 9 0 0 1 18 0v6"/>
-              <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>
-            </svg>
-            <span>${isAudioOnly ? 'Video' : 'Audio only'}</span>
-          </span>
+            <div class="watch-rating">
+              <span class="watch-stat">${ICONS.thumbUp}<span>${escapeHtml(String(detailObj.likes || '0'))}</span></span>
+              <span class="watch-stat">${ICONS.thumbDown}<span>${escapeHtml(String(detailObj.dislikes || '0'))}</span></span>
+            </div>
+            <button type="button" id="share-btn" class="watch-action-btn">${icon('share', 16)}<span>Share</span></button>
+            <button type="button" id="save-pl-btn" class="watch-action-btn">${icon('bookmark', 16)}<span>Save</span></button>
+            <button type="button" id="download-btn" class="watch-action-btn" title="Download">${icon('download', 16)}<span>Download</span></button>
+            <button type="button" id="listen-mode-toggle" class="watch-action-btn" title="${isAudioOnly ? 'Switch to Video Mode' : 'Switch to Audio Only'}">${icon('headphones', 16)}<span>${isAudioOnly ? 'Video' : 'Audio only'}</span></button>
           </div>
           ${detailObj.author?.id ? `
             <div class="watch-channel">
@@ -435,7 +438,7 @@ export async function renderWatch(app, params) {
                 <a href="#/channel/${detailObj.author.id}" class="watch-channel-name">${escapeHtml(detailObj.author.name || '')}${verifiedBadge(detailObj.author.verified)}</a>
                 ${detailObj.author.subscribers ? `<div class="watch-channel-subs">${escapeHtml(detailObj.author.subscribers)}</div>` : ''}
               </div>
-              <button id="watch-sub-btn" class="watch-sub-btn" style="margin-left:auto; padding:6px 16px; background:#e50914; color:#fff; border:none; border-radius:16px; font-weight:600; cursor:pointer;">Subscribe</button>
+              <button id="watch-sub-btn" class="sub-btn watch-sub-btn">Subscribe</button>
             </div>
           ` : ''}
           ${detailObj.description || detailObj.descriptionSections?.length || capsObj?.baseLanguages?.length ? `
@@ -448,7 +451,7 @@ export async function renderWatch(app, params) {
                     <h3 class="watch-extra-title">Transcript</h3>
                     <p class="watch-extra-sub">Follow along with the transcript.</p>
                     <div class="watch-transcript-bar">
-                      <button class="search-chip" id="transcript-toggle" style="cursor:pointer;">Show transcript</button>
+                      <button class="search-chip" id="transcript-toggle">Show transcript</button>
                     </div>
                   </div>
                 ` : ''}
@@ -468,7 +471,7 @@ export async function renderWatch(app, params) {
         <div class="comments-section" id="comments-section">
           <h3>Comments</h3>
           <div id="comments-list"></div>
-          ${!detailObj.comments?.disabled ? '<button class="load-more" id="load-comments">Load comments</button>' : '<p style="color:var(--text-muted)">Disabled</p>'}
+          ${!detailObj.comments?.disabled ? '<button class="load-more" id="load-comments">Load comments</button>' : '<p class="empty-note compact">Comments are turned off for this video.</p>'}
         </div>
       </div>
 
@@ -481,7 +484,7 @@ export async function renderWatch(app, params) {
               ${capsObj.baseLanguages.filter(t => t.baseUrl).map((t, i) => `<option value="${i}">${escapeHtml(t.name || t.languageCode)}</option>`).join('')}
             </select>
             <button type="button" class="search-chip active" id="transcript-sync" title="Follow the video">Sync</button>
-            <button type="button" class="modal-close-btn" id="transcript-close" title="Close">&times;</button>
+            <button type="button" class="modal-close-btn" id="transcript-close" title="Close" aria-label="Close">${icon('close', 18, { stroke: 2.5 })}</button>
           </div>
           <div class="watch-transcript" id="transcript-list"></div>
         </div>
@@ -535,6 +538,20 @@ export async function renderWatch(app, params) {
     });
   }
 
+  const watchInfo = document.querySelector('.watch-info');
+  const watchTitle = watchInfo?.querySelector('.watch-title');
+  if (watchInfo && watchTitle && document.getElementById('watch-description')) {
+    const flipDesc = () => {
+      if (!isPhone()) return;
+      const open = watchInfo.classList.toggle('desc-open');
+      watchTitle.setAttribute('aria-expanded', String(open));
+    };
+    watchTitle.setAttribute('aria-expanded', 'false');
+    if (isPhone()) { watchTitle.setAttribute('role', 'button'); watchTitle.tabIndex = 0; }
+    watchTitle.addEventListener('click', flipDesc);
+    watchTitle.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flipDesc(); } });
+  }
+
   const descBox = document.getElementById('watch-description');
   const descToggle = document.getElementById('desc-toggle');
   if (descBox && descToggle) {
@@ -557,7 +574,7 @@ export async function renderWatch(app, params) {
       durationDisplay: true,
       remainingTimeDisplay: false,
       volumePanel: {
-        inline: false
+        inline: true
       }
     }
   });
@@ -598,11 +615,11 @@ export async function renderWatch(app, params) {
             const stamp = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
             return `<button class="transcript-row" data-t="${c.startTime}"><span class="transcript-time">${stamp}</span><span>${escapeHtml(c.content)}</span></button>`;
           }).join('')
-          : `<p style="color:var(--text-muted);padding:8px;">${escapeHtml(error || 'No transcript available')}</p>`;
+          : `<p class="empty-note compact">${escapeHtml(error || 'No transcript available')}</p>`;
         rows = [...list.querySelectorAll('.transcript-row')];
         highlight();
       } catch {
-        list.innerHTML = '<p style="color:var(--text-muted);padding:8px;">Failed to load transcript</p>';
+        list.innerHTML = '<p class="empty-note compact">Failed to load transcript</p>';
       }
     }
 
@@ -635,7 +652,7 @@ export async function renderWatch(app, params) {
     vjsPlayer.on('timeupdate', highlight);
   }
 
-  const isLive = detailObj.isLivestream || streamsObj.isLivestream || !!streamsObj.hlsManifestUrl;
+  const isLive = detailObj.isLivestream || streamsObj.isLivestream;
   const isLiveHls = !!streamsObj.hlsManifestUrl && isLive;
   if (isLiveHls) {
     const hlsSource = { src: proxyHlsUrl(streamsObj.hlsManifestUrl), type: 'application/x-mpegURL' };
@@ -693,6 +710,7 @@ export async function renderWatch(app, params) {
     if (nextId) window.location.hash = `#/watch?v=${nextId}${listId ? '&list=' + listId : ''}${clientParam}${audioParam}`;
   };
   const playNext = () => {
+    if (miniActive()) return;
     const { autoplayMode, autoplayCountdown } = getSettings();
     if (isEmbed || !nextVideos[0] || document.getElementById('ps-loop').checked || autoplayMode === 'off' || (autoplayMode === 'playlists' && !listId)) return;
     if (!autoplayCountdown || document.hidden) return goNext();
@@ -711,7 +729,7 @@ export async function renderWatch(app, params) {
   vjsPlayer.on(['play', 'seeking', 'dispose'], cancelCountdown);
   audioTrackPlayer.addEventListener('ended', () => {
     if (!document.hidden) return;
-    if (document.getElementById('ps-loop').checked) {
+    if (document.getElementById('ps-loop')?.checked) {
       audioTrackPlayer.currentTime = 0;
       audioTrackPlayer.play().catch(() => {});
     } else {
@@ -721,7 +739,8 @@ export async function renderWatch(app, params) {
 
   const settingsMenuHtml = `
   <div class="vjs-settings-menu hidden" id="player-settings-menu">
-  <h3>Settings <span class="vjs-settings-close" id="ps-close">&times;</span></h3>
+  <div class="ps-panel" id="ps-panel"></div>
+  <div class="ps-native" hidden>
   <div class="vjs-settings-section" ${detailObj.isLivestream ? 'style="display:none;"' : ''}>
   <label>Quality</label>
   <select id="ps-quality">
@@ -735,7 +754,7 @@ export async function renderWatch(app, params) {
   </select>
   </div>
   <div class="vjs-settings-section">
-  <label><input type="checkbox" id="ps-loop" ${appSettings.loop ? 'checked' : ''}> Loop Video</label>
+  <label><input type="checkbox" id="ps-loop" ${appSettings.loopVideo ? 'checked' : ''}> Loop Video</label>
   </div>
   <div class="vjs-settings-section" ${isAudioOnly ? '' : 'style="display:none;"'}>
   <label>Audio Quality</label>
@@ -743,11 +762,24 @@ export async function renderWatch(app, params) {
   ${Object.entries(AUDIO_QUALITIES).map(([k, v]) => `<option value="${k}" ${k === audioQuality ? 'selected' : ''}>${v}</option>`).join('')}
   </select>
   </div>
+  <div class="vjs-settings-section" ${isAudioOnly ? 'style="display:none;"' : ''}>
+  <label>Video codec</label>
+  <select id="ps-vcodec">
+  ${Object.entries(VIDEO_CODECS).map(([k, v]) => `<option value="${k}" ${k === appSettings.preferredVideoCodec ? 'selected' : ''}>${v}</option>`).join('')}
+  </select>
+  </div>
+  <div class="vjs-settings-section">
+  <label>Audio codec</label>
+  <select id="ps-acodec">
+  ${Object.entries(AUDIO_CODECS).map(([k, v]) => `<option value="${k}" ${k === appSettings.preferredAudioCodec ? 'selected' : ''}>${v}</option>`).join('')}
+  </select>
+  </div>
   <div class="vjs-settings-section">
   <label>Autoplay</label>
   <select id="ps-autoplay">
   ${Object.entries(AUTOPLAY_MODES).map(([k, v]) => `<option value="${k}" ${k === appSettings.autoplayMode ? 'selected' : ''}>${v}</option>`).join('')}
   </select>
+  </div>
   </div>
   </div>
   `;
@@ -771,14 +803,17 @@ export async function renderWatch(app, params) {
     className: 'vjs-visible-control vjs-control vjs-button vjs-theatre-btn',
     title: 'Theatre mode (t)',
   }, fullscreenIdx !== -1 ? fullscreenIdx : undefined);
-  theatreBtn.el().innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="1"/></svg>';
+  theatreBtn.el().innerHTML = icon('theatre', 20);
   theatreBtn.el().addEventListener('click', toggleTheatre);
-  settingsBtn.el().addEventListener('click', () => {
-    document.getElementById('player-settings-menu').classList.toggle('hidden');
+  const settingsMenuApi = setupPlayerSettingsMenu({
+    menu: document.getElementById('player-settings-menu'),
+    button: settingsBtn.el(),
+    player: vjsPlayer,
   });
-  document.getElementById('ps-close').addEventListener('click', () => {
-    document.getElementById('player-settings-menu').classList.add('hidden');
-  });
+  setupPlayerContextMenu({ player: vjsPlayer, videoId, listId, openSettings: () => settingsMenuApi.open() });
+  if (!isEmbed) {
+    setupPlayerTouch({ player: vjsPlayer, onSwipeDown: () => { if (isPhone()) location.hash = browseHash(); } });
+  }
   const volumePanel = vjsPlayer.controlBar.getChild('volumePanel');
   const volumePanelIdx = vjsPlayer.controlBar.children().indexOf(volumePanel);
   let isSyncing = false;
@@ -846,8 +881,13 @@ export async function renderWatch(app, params) {
     const volLevel = vjsPlayer.el()?.querySelector('.vjs-volume-level');
     const volBar = vjsPlayer.el()?.querySelector('.vjs-volume-bar');
     if (volLevel) {
-      volLevel.style.width = `${pct}%`;
-      volLevel.style.height = `${pct}%`;
+      if (volBar?.classList.contains('vjs-slider-vertical')) {
+        volLevel.style.height = `${pct}%`;
+        volLevel.style.width = '';
+      } else {
+        volLevel.style.width = `${pct}%`;
+        volLevel.style.height = '';
+      }
     }
     if (volBar) {
       volBar.setAttribute('aria-valuenow', pct);
@@ -968,6 +1008,13 @@ export async function renderWatch(app, params) {
     for (const [action, handler] of Object.entries(actions)) session.setActionHandler(action, handler);
   }
 
+  if (timestamp > 0 && !isLiveHls) {
+    vjsPlayer.one('loadedmetadata', () => {
+      const d = vjsPlayer.duration();
+      if (!d || timestamp < d) { try { vjsPlayer.currentTime(timestamp); } catch {} }
+    });
+  }
+
   if (initialQ && !isLiveHls) setStream(initialQ, initialQ.type === 'combined' ? null : audioOptions[initialAudioIdx]);
 
   let lastHardSync = 0;
@@ -1022,6 +1069,60 @@ export async function renderWatch(app, params) {
       container.appendChild(marker);
     }
   }
+
+  function renderReplayWave() {
+    if (!vjsPlayer) return;
+    const hm = detailObj.heatmap;
+    const holder = vjsPlayer.el()?.querySelector('.vjs-progress-holder');
+    if (!holder || !hm?.markers?.length) return;
+    holder.querySelector('.vjs-replay-wave')?.remove();
+
+    const W = 1000, H = 100, total = hm.durationMs || hm.markers[hm.markers.length - 1].end;
+    const pts = hm.markers.map(m => [((m.start + m.end) / 2 / total) * W, H - (0.12 + m.value * 0.88) * H]);
+    pts.unshift([0, pts[0][1]]);
+    pts.push([W, pts[pts.length - 1][1]]);
+    let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+    for (let i = 1; i < pts.length; i++) {
+      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], mx = ((x0 + x1) / 2).toFixed(1);
+      d += ` C${mx},${y0.toFixed(1)} ${mx},${y1.toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}`;
+    }
+    const area = `${d} L${W},${H} L0,${H} Z`;
+
+    const wave = document.createElement('div');
+    wave.className = 'vjs-replay-wave';
+    const peak = (hm.peaks || [])[0];
+    const peakLeft = peak ? (peak.at / total) * 100 : null;
+    const peakRange = peak ? [(peak.start / total) * 100, (peak.end / total) * 100] : null;
+    wave.innerHTML = `
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="vjs-wave-grad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="var(--accent)" stop-opacity="0.9"/>
+            <stop offset="1" stop-color="var(--accent)" stop-opacity="0.15"/>
+          </linearGradient>
+          ${peakRange ? `<clipPath id="vjs-wave-peak"><rect x="${peakRange[0] * 10}" y="0" width="${(peakRange[1] - peakRange[0]) * 10}" height="${H}"/></clipPath>` : ''}
+        </defs>
+        <path class="wave-base" d="${area}"/>
+        <path class="wave-played" d="${area}"/>
+        ${peakRange ? `<path class="wave-peak" d="${area}" clip-path="url(#vjs-wave-peak)"/>` : ''}
+        <path class="wave-line" d="${d}"/>
+      </svg>
+      ${peak ? `<button type="button" class="wave-pin" style="left:${peakLeft}%" title="${escapeHtml(peak.label)}" aria-label="${escapeHtml(peak.label)}"><span>★</span><em>${escapeHtml(peak.label)}</em></button>` : ''}`;
+    holder.appendChild(wave);
+
+    wave.querySelector('.wave-pin')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      vjsPlayer.currentTime(peak.at / 1000);
+    });
+    const updatePlayed = () => {
+      const dur = vjsPlayer.duration();
+      if (dur > 0) wave.style.setProperty('--played', `${Math.min(100, (vjsPlayer.currentTime() / dur) * 100)}%`);
+    };
+    vjsPlayer.on('timeupdate', updatePlayed);
+    updatePlayed();
+  }
+  vjsPlayer.on('loadedmetadata', renderReplayWave);
+  setTimeout(renderReplayWave, 600);
 
   vjsPlayer.on('loadedmetadata', renderSponsorMarkers);
   vjsPlayer.on('durationchange', renderSponsorMarkers);
@@ -1217,11 +1318,12 @@ export async function renderWatch(app, params) {
       try {
         const vidEl = vjsPlayer.tech({ IWillNotUseThisInPlugins: true })?.el() || vjsPlayer.el().querySelector('video');
         player = q.type === 'sabr'
-          ? new SabrMediaSourcePlayer({ video: vidEl, sabrInfo: q.sabrInfo, videoFmt: q.videoFmt || null, audioFmt: sabrAudioFor(q.videoFmt, audioChoice), onFatal: tryNextClient })
+          ? new SabrMediaSourcePlayer({ video: vidEl, sabrInfo: q.sabrInfo, videoFmt: q.videoFmt || null, audioFmt: sabrAudioFor(q.videoFmt, audioChoice), onFatal: (err) => onPlayerFatal(err, () => setStream(q, audioChoice)) })
           : new DashMediaSourcePlayer({
               video: vidEl,
               videoFmt: { url: proxyStreamUrl(q.url), mimeType: q.mimeType },
               audioFmt: { url: proxyStreamUrl(mp4Audio.url), mimeType: mp4Audio.mimeType },
+              onFatal: (err) => onPlayerFatal(err, () => setStream(q, audioChoice)),
             });
         window.sabrPlayerInstance = player;
         await player.init();
@@ -1337,12 +1439,38 @@ export async function renderWatch(app, params) {
     document.getElementById('ps-audio').dispatchEvent(new Event('change'));
   });
 
+  const reloadAt = (time) => {
+    const [path, query = ''] = location.hash.slice(1).split('?');
+    const q = new URLSearchParams(query);
+    if (time > 0) q.set('t', String(time)); else q.delete('t');
+    history.replaceState(null, '', `#${path}?${q}`);
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  };
+  for (const [id, key] of [['ps-vcodec', 'preferredVideoCodec'], ['ps-acodec', 'preferredAudioCodec']]) {
+    document.getElementById(id).addEventListener('change', (e) => {
+      if (getSettings()[key] === e.target.value) return;
+      saveSettings({ ...getSettings(), [key]: e.target.value });
+      reloadAt(Math.floor(vjsPlayer.currentTime() || 0));
+    });
+  }
+
   document.getElementById('ps-autoplay').addEventListener('change', (e) => {
     saveSettings({ ...getSettings(), autoplayMode: e.target.value });
   });
 
+  vjsPlayer.loop(!!appSettings.loopVideo);
   document.getElementById('ps-loop').addEventListener('change', (e) => {
     vjsPlayer.loop(e.target.checked);
+    saveSettings({ ...getSettings(), loopVideo: e.target.checked });
+  });
+
+  vjsPlayer.ready(() => {
+    const saved = getSettings().playbackSpeed;
+    if (saved && saved !== 1) vjsPlayer.playbackRate(saved);
+  });
+  vjsPlayer.on('ratechange', () => {
+    const rate = vjsPlayer.playbackRate();
+    if (getSettings().playbackSpeed !== rate) saveSettings({ ...getSettings(), playbackSpeed: rate });
   });
 
   const listenToggle = document.getElementById('listen-mode-toggle');
@@ -1351,16 +1479,6 @@ export async function renderWatch(app, params) {
       let target = `#/watch?v=${videoId}${listId ? '&list=' + listId : ''}${clientParam}`;
       if (!isAudioOnly) target += '&audio=1';
       window.location.hash = target;
-    });
-    listenToggle.addEventListener('mouseenter', () => {
-      listenToggle.style.background = 'var(--bg-tertiary)';
-      listenToggle.style.borderColor = 'var(--accent)';
-      listenToggle.style.color = 'var(--accent)';
-    });
-    listenToggle.addEventListener('mouseleave', () => {
-      listenToggle.style.background = 'none';
-      listenToggle.style.borderColor = 'var(--border)';
-      listenToggle.style.color = 'var(--text-secondary)';
     });
   }
 
@@ -1379,18 +1497,6 @@ export async function renderWatch(app, params) {
         duration: detailObj.duration || '',
       });
     });
-
-    savePlBtn.addEventListener('mouseenter', () => {
-      savePlBtn.style.background = 'var(--bg-tertiary)';
-      savePlBtn.style.borderColor = 'var(--accent)';
-      savePlBtn.style.color = 'var(--accent)';
-    });
-
-    savePlBtn.addEventListener('mouseleave', () => {
-      savePlBtn.style.background = 'none';
-      savePlBtn.style.borderColor = 'var(--border)';
-      savePlBtn.style.color = 'var(--text-secondary)';
-    });
   }
 
   const downloadBtn = document.getElementById('download-btn');
@@ -1407,18 +1513,6 @@ export async function renderWatch(app, params) {
           duration: detailObj.duration || 0,
         }, streamsObj, currentActiveStream, forceClient);
       });
-
-      downloadBtn.addEventListener('mouseenter', () => {
-        downloadBtn.style.background = 'var(--bg-tertiary)';
-        downloadBtn.style.borderColor = 'var(--accent)';
-        downloadBtn.style.color = 'var(--accent)';
-      });
-
-      downloadBtn.addEventListener('mouseleave', () => {
-        downloadBtn.style.background = 'none';
-        downloadBtn.style.borderColor = 'var(--border)';
-        downloadBtn.style.color = 'var(--text-secondary)';
-      });
     }
   }
 
@@ -1429,9 +1523,7 @@ export async function renderWatch(app, params) {
       const subs = JSON.parse(localStorage.getItem('vivid_subs') || '[]');
       const isSub = subs.includes(authorId);
       watchSubBtn.textContent = isSub ? 'Subscribed' : 'Subscribe';
-      watchSubBtn.style.background = isSub ? 'var(--bg-tertiary)' : '#e50914';
-      watchSubBtn.style.color = isSub ? 'var(--text-primary)' : '#fff';
-      watchSubBtn.style.border = isSub ? '1px solid var(--border)' : 'none';
+      watchSubBtn.classList.toggle('subscribed', isSub);
     };
     updateSubBtn();
     watchSubBtn.addEventListener('click', async () => {
@@ -1466,31 +1558,12 @@ export async function renderWatch(app, params) {
         }).catch(err => console.log('Error sharing:', err));
       } else {
         navigator.clipboard.writeText(shareUrl).then(() => {
-          shareBtn.textContent = 'Copied!';
+          shareBtn.innerHTML = `${icon('check', 16)}<span>Copied!</span>`;
           setTimeout(() => {
-            shareBtn.innerHTML = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="18" cy="5" r="3"></circle>
-            <circle cx="6" cy="12" r="3"></circle>
-            <circle cx="18" cy="19" r="3"></circle>
-            <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
-            <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
-            </svg>
-            <span>Share</span>`;
+            shareBtn.innerHTML = `${icon('share', 16)}<span>Share</span>`;
           }, 2000);
         });
       }
-    });
-
-    shareBtn.addEventListener('mouseenter', () => {
-      shareBtn.style.background = 'var(--bg-tertiary)';
-      shareBtn.style.borderColor = 'var(--accent)';
-      shareBtn.style.color = 'var(--accent)';
-    });
-
-    shareBtn.addEventListener('mouseleave', () => {
-      shareBtn.style.background = 'none';
-      shareBtn.style.borderColor = 'var(--border)';
-      shareBtn.style.color = 'var(--text-secondary)';
     });
   }
 
@@ -1528,7 +1601,37 @@ export async function renderWatch(app, params) {
     loadCommentsBtn.click();
   }
 
-  return stopPlayback;
+  const commentsSection = document.getElementById('comments-section');
+  if (commentsSection && !isEmbed && isPhone()) {
+    commentsSection.classList.add('collapsible', 'collapsed');
+    const head = commentsSection.querySelector('h3');
+    head.setAttribute('role', 'button');
+    head.tabIndex = 0;
+    const flip = () => commentsSection.classList.toggle('collapsed');
+    head.addEventListener('click', flip);
+    head.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+  }
+
+  const watchHash = `#/watch?v=${videoId}${listId ? '&list=' + listId : ''}${clientParam}${audioParam}`;
+  const playerWrapperEl = document.querySelector('.watch-player-wrapper');
+  const leave = () => {
+    const live = vjsPlayer && !isEmbed && isPhone() && !location.hash.startsWith('#/watch')
+      && !location.hash.startsWith('#/embed') && vjsPlayer.currentSrc();
+    if (!live) return stopPlayback();
+    if (stopChat) { stopChat(); stopChat = null; }
+    openMini({
+      player: vjsPlayer,
+      meta: { title: detailObj.title, author: detailObj.author?.name },
+      watchHash,
+      videoId,
+      listId,
+      page: app,
+      wrapper: playerWrapperEl,
+      leave,
+      onClose: stopPlayback,
+    });
+  };
+  return leave;
 }
 
 function renderDescriptionSections(sections = []) {
@@ -1601,10 +1704,10 @@ function renderSuggestion(s, listId, i, currentIdx, forceClient = '', audioParam
         : `<span class="suggestion-author">${escapeHtml(authorName)}${verifiedBadge(s.verified)}</span>`)
     : '';
 
-  const statsHtml = s.views ? `<span class="suggestion-stats">${escapeHtml(s.views)}</span>` : '';
+  const statsHtml = s.views ? `<span class="suggestion-stats">${escapeHtml(formatViews(s.views))}</span>` : '';
 
   return `
-    <div class="suggestion-item${isPlaying ? ' suggestion-playing' : ''}${isNext ? ' suggestion-next' : ''}" onclick="if (!event.target.closest('a, .video-menu-btn, .video-menu')) location.hash = '${href}';" style="cursor:pointer;">
+    <div class="suggestion-item${isPlaying ? ' suggestion-playing' : ''}${isNext ? ' suggestion-next' : ''}" onclick="if (!event.target.closest('a, .video-menu-btn, .video-menu')) location.hash = '${href}';">
       <a href="${href}" class="suggestion-thumb" tabindex="-1">
         <img src="${proxyImageUrl(s.thumbnailUrl || '')}" alt="" loading="lazy">
         ${s.duration ? `<span class="video-card-duration">${escapeHtml(s.duration)}</span>` : ''}
@@ -1623,10 +1726,10 @@ function renderSuggestion(s, listId, i, currentIdx, forceClient = '', audioParam
 
 export function renderComment(c, videoId, isReply = false, channelAuthorIcon = '') {
   const ownerHtml = c.authorIsChannelOwner
-    ? `<span style="background:#444;color:#fff;padding:1px 5px;border-radius:3px;font-size:0.7rem;margin-left:4px;">Owner</span>`
+    ? `<span class="comment-badge owner">Owner</span>`
     : '';
   const pinHtml = c.isPinned
-    ? `<span style="display:inline-flex;align-items:center;gap:3px;font-size:0.7rem;background:var(--bg-tertiary);padding:2px 6px;border-radius:10px;margin-left:4px;border:1px solid var(--border);">${ICONS.pin} Pinned</span>`
+    ? `<span class="comment-badge pinned">${ICONS.pin} Pinned</span>`
     : '';
   const heartHtml = c.creatorHeart
     ? `<span class="creator-heart-badge" title="Liked by creator">
@@ -1647,20 +1750,20 @@ export function renderComment(c, videoId, isReply = false, channelAuthorIcon = '
   }
 
   return `
-    <div class="comment ${isReply ? 'comment-reply' : ''}" ${isReply ? 'style="margin-top:6px;"' : ''}>
+    <div class="comment ${isReply ? 'comment-reply' : ''}">
       <div class="comment-avatar">
         <img src="${proxyImageUrl(c.authorIconUrl || '')}" alt="" loading="lazy">
       </div>
-      <div class="comment-content" style="flex:1;">
+      <div class="comment-content">
         <div class="comment-header">
           ${authorLink
-            ? `<a ${authorLink} class="comment-author" style="color:var(--text-primary);">${escapeHtml(c.authorName || '')}${ownerHtml}</a>`
+            ? `<a ${authorLink} class="comment-author">${escapeHtml(c.authorName || '')}${ownerHtml}</a>`
             : `<span class="comment-author">${escapeHtml(c.authorName || '')}${ownerHtml}</span>`
           }
           ${pinHtml}
           <span class="comment-date">${escapeHtml(c.publishDate || '')}</span>
         </div>
-        <div class="comment-text" style="overflow-wrap: break-word;">${linkifyComment(c.content || '')}</div>
+        <div class="comment-text">${linkifyComment(c.content || '')}</div>
         <div class="comment-footer">
           ${c.upvotes ? `<span class="comment-stat">${ICONS.thumbUp} ${escapeHtml(c.upvotes)}</span>` : ''}
           ${c.replyCount ? `<span class="comment-stat">${ICONS.comment} ${c.replyCount}</span>` : ''}
@@ -1686,31 +1789,31 @@ export function openSavePlaylistModal(videoObj) {
   const renderContent = () => {
     const playlists = getPlaylists();
     const listHtml = playlists.length === 0
-      ? '<p style="color:var(--text-muted);margin:10px 0;">No playlists yet. Create one below!</p>'
+      ? '<p class="empty-note compact">No playlists yet. Create one below!</p>'
       : playlists.map(pl => {
           const inPl = isVideoInPlaylist(pl.id, videoObj.videoId);
           return `
-            <label style="display:flex;align-items:center;gap:10px;padding:6px 0;cursor:pointer;color:var(--text-primary);">
-              <input type="checkbox" data-pl-id="${pl.id}" ${inPl ? 'checked' : ''} style="accent-color:var(--accent);">
-              <span style="font-weight:500;">${escapeHtml(pl.name)}</span>
-              <span style="color:var(--text-muted);font-size:0.8rem;margin-left:auto;">(${pl.videos?.length || 0})</span>
+            <label class="pl-pick-row">
+              <input type="checkbox" data-pl-id="${pl.id}" ${inPl ? 'checked' : ''}>
+              <span class="pl-pick-name">${escapeHtml(pl.name)}</span>
+              <span class="pl-pick-count">${pl.videos?.length || 0}</span>
             </label>
           `;
         }).join('');
 
     modal.innerHTML = `
-      <div class="modal-box" style="max-width:380px;">
+      <div class="modal-box modal-sm" role="dialog" aria-modal="true" aria-label="Save to playlist">
         <div class="modal-header">
           <h2 class="modal-title">Save to Playlist</h2>
-          <button class="modal-close-btn" id="save-pl-close">&times;</button>
+          <button class="modal-close-btn" id="save-pl-close" aria-label="Close">${icon('close', 20, { stroke: 2.5 })}</button>
         </div>
         <div class="modal-body">
-          <div id="save-pl-items" style="max-height:220px;overflow-y:auto;margin-bottom:1rem;">
+          <div id="save-pl-items" class="pl-pick-list">
             ${listHtml}
           </div>
-          <div style="display:flex;gap:8px;border-top:1px solid var(--border);padding-top:12px;">
-            <input type="text" id="new-pl-input" class="form-input" placeholder="New playlist name..." style="flex:1;">
-            <button id="new-pl-btn" class="modal-btn-primary" style="white-space:nowrap;">Create</button>
+          <div class="pl-create-row">
+            <input type="text" id="new-pl-input" class="form-input" placeholder="New playlist name...">
+            <button id="new-pl-btn" class="modal-btn-primary">Create</button>
           </div>
         </div>
       </div>
@@ -1730,11 +1833,12 @@ export function openSavePlaylistModal(videoObj) {
 
     const createBtn = modal.querySelector('#new-pl-btn');
     const createInput = modal.querySelector('#new-pl-input');
+    createInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') createBtn.click(); });
     createBtn.addEventListener('click', () => {
       const name = createInput.value.trim();
       if (!name) return;
-      const newPl = createPlaylist(name);
-      addVideoToPlaylist(newPl.id, videoObj);
+      const newPlId = createPlaylist(name);
+      addVideoToPlaylist(newPlId, videoObj);
       renderContent();
     });
   };
@@ -1775,21 +1879,17 @@ function openDownloadModal(videoObj, streamsObj, currentActiveStream, forceClien
     || (streamsObj?.sabr?.available && !streamsObj?.videoStreams?.some(s => s.url && !s.isSabr));
 
   modal.innerHTML = `
-    <div class="modal-box" style="max-width:520px; width:92%;">
+    <div class="modal-box modal-md" role="dialog" aria-modal="true" aria-label="Download video">
       <div class="modal-header">
-        <h2 class="modal-title" style="display:flex;align-items:center;gap:8px;">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-            <polyline points="7 10 12 15 17 10"/>
-            <line x1="12" y1="15" x2="12" y2="3"/>
-          </svg>
+        <h2 class="modal-title modal-title-icon">
+          ${icon('download', 20)}
           Download Video
         </h2>
-        <button class="modal-close-btn" id="dl-modal-close">&times;</button>
+        <button class="modal-close-btn" id="dl-modal-close" aria-label="Close">${icon('close', 20, { stroke: 2.5 })}</button>
       </div>
-      <div class="modal-body" style="padding:1rem 1.25rem;">
+      <div class="modal-body">
         <div id="dl-content-container">
-          <div style="display:flex;align-items:center;justify-content:center;padding:2rem;gap:10px;color:var(--text-muted);">
+          <div class="dl-loading">
             <div class="spinner"></div>
             <span>Loading stream options...</span>
           </div>
@@ -1963,9 +2063,9 @@ function openDownloadModal(videoObj, streamsObj, currentActiveStream, forceClien
 
     if (!options.length) {
       container.innerHTML = `
-        <div style="text-align:center;padding:1.5rem 0;color:var(--text-muted);">
-          <p style="margin-bottom:1rem;color:var(--text-primary);font-weight:600;">No download streams available</p>
-          <p style="font-size:0.85rem;margin-bottom:1.5rem;">Could not resolve any downloadable stream for this video.</p>
+        <div class="dl-empty">
+          <p class="dl-empty-title">No download streams available</p>
+          <p class="dl-empty-text">Could not resolve any downloadable stream for this video.</p>
           <button id="dl-err-close" class="modal-btn-primary">Close</button>
         </div>
       `;
@@ -1994,63 +2094,59 @@ function openDownloadModal(videoObj, streamsObj, currentActiveStream, forceClien
     };
 
     container.innerHTML = `
-      <div style="display:flex;gap:12px;background:var(--bg-tertiary);padding:10px;border-radius:8px;margin-bottom:1rem;align-items:center;">
-        <img src="${proxyImageUrl(videoObj.thumbnailUrl || '')}" style="width:110px;aspect-ratio:16/9;object-fit:cover;border-radius:6px;flex-shrink:0;" alt="">
-        <div style="flex:1;min-width:0;">
-          <div style="font-weight:600;font-size:0.88rem;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-bottom:3px;">${escapeHtml(videoObj.title)}</div>
-          <div style="font-size:0.78rem;color:var(--text-muted);">${escapeHtml(videoObj.author || '')}</div>
+      <div class="dl-preview">
+        <img src="${proxyImageUrl(videoObj.thumbnailUrl || '')}" class="dl-preview-thumb" alt="">
+        <div class="dl-preview-info">
+          <div class="dl-preview-title">${escapeHtml(videoObj.title)}</div>
+          <div class="dl-preview-author">${escapeHtml(videoObj.author || '')}</div>
         </div>
       </div>
 
-      <div style="margin-bottom:1rem;">
-        <label for="dl-container-select" style="display:block;font-size:0.8rem;font-weight:600;color:var(--text-secondary);margin-bottom:6px;">Select Format:</label>
-        <select id="dl-container-select" style="width:100%;padding:8px 10px;background:var(--bg-tertiary);border:1px solid var(--border);border-radius:6px;color:var(--text-primary);font-size:0.86rem;outline:none;cursor:pointer;">
+      <div class="form-group">
+        <label for="dl-container-select">Format</label>
+        <select id="dl-container-select" class="form-select">
           ${Object.entries(DOWNLOAD_FORMATS).map(([key, f]) => `<option value="${key}" ${key === format ? 'selected' : ''}>${f.label}</option>`).join('')}
         </select>
       </div>
 
-      <div style="margin-bottom:1rem;">
-        <label for="dl-audio-quality" style="display:block;font-size:0.8rem;font-weight:600;color:var(--text-secondary);margin-bottom:6px;">Audio Quality:</label>
-        <select id="dl-audio-quality" style="width:100%;padding:8px 10px;background:var(--bg-tertiary);border:1px solid var(--border);border-radius:6px;color:var(--text-primary);font-size:0.86rem;outline:none;cursor:pointer;">
+      <div class="form-group">
+        <label for="dl-audio-quality">Audio quality</label>
+        <select id="dl-audio-quality" class="form-select">
           ${Object.entries(AUDIO_QUALITIES).map(([k, v]) => `<option value="${k}" ${k === audioQuality ? 'selected' : ''}>${v}</option>`).join('')}
         </select>
       </div>
 
-      <div style="margin-bottom:1rem;">
-        <label for="dl-format-select" style="display:block;font-size:0.8rem;font-weight:600;color:var(--text-secondary);margin-bottom:6px;">Select Quality:</label>
-        <select id="dl-format-select" style="width:100%;padding:8px 10px;background:var(--bg-tertiary);border:1px solid var(--border);border-radius:6px;color:var(--text-primary);font-size:0.86rem;outline:none;cursor:pointer;">
+      <div class="form-group">
+        <label for="dl-format-select">Quality</label>
+        <select id="dl-format-select" class="form-select">
           ${renderSelectOptions()}
         </select>
       </div>
 
-      <div id="dl-status-area" style="margin-bottom:1.25rem;">
-        <div id="dl-progress-box" style="display:none;margin-top:0.75rem;">
-          <div style="display:flex;justify-content:space-between;font-size:0.8rem;margin-bottom:5px;font-weight:600;">
+      <div id="dl-status-area">
+        <div id="dl-progress-box" class="dl-progress" style="display:none;">
+          <div class="dl-progress-head">
             <span id="dl-progress-label">Downloading...</span>
             <span id="dl-progress-percent">0%</span>
           </div>
-          <div style="width:100%;height:8px;background:var(--bg-tertiary);border-radius:4px;overflow:hidden;position:relative;">
-            <div id="dl-progress-bar" style="width:0%;height:100%;background:var(--accent);transition:width 0.15s ease;border-radius:4px;"></div>
+          <div class="dl-progress-track">
+            <div id="dl-progress-bar" class="dl-progress-bar" style="width:0%;"></div>
           </div>
-          <div style="display:flex;justify-content:space-between;font-size:0.75rem;color:var(--text-muted);margin-top:6px;">
+          <div class="dl-progress-foot">
             <span id="dl-progress-bytes">0 MB</span>
             <span id="dl-progress-speed"></span>
           </div>
         </div>
-        <div id="dl-status-msg" style="font-size:0.82rem;margin-top:6px;display:none;"></div>
+        <div id="dl-status-msg" class="dl-status-msg" style="display:none;"></div>
       </div>
 
-      <div style="display:flex;gap:10px;justify-content:flex-end;align-items:center;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:12px;">
+      <div class="dl-actions">
         <button id="dl-cancel-btn" class="modal-btn-secondary" style="display:none;">Cancel</button>
-        <a id="dl-direct-btn" href="#" download="" class="modal-btn-secondary" style="text-decoration:none;display:inline-flex;align-items:center;gap:6px;">
+        <a id="dl-direct-btn" href="#" download="" class="modal-btn-secondary">
           Direct Download
         </a>
-        <button id="dl-start-btn" class="modal-btn-primary" style="display:inline-flex;align-items:center;gap:6px;">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-            <polyline points="7 10 12 15 17 10"/>
-            <line x1="12" y1="15" x2="12" y2="3"/>
-          </svg>
+        <button id="dl-start-btn" class="modal-btn-primary">
+          ${icon('download', 16, { stroke: 2.5 })}
           <span id="dl-start-btn-text">Download</span>
         </button>
         <button id="dl-done-btn" class="modal-btn-primary" style="display:none;">Done</button>
@@ -2244,7 +2340,7 @@ function openDownloadModal(videoObj, streamsObj, currentActiveStream, forceClien
         }
 
         progressBar.style.width = '100%';
-        progressBar.style.background = '#00d400';
+        progressBar.style.background = 'var(--success)';
         progressLabel.textContent = 'Complete!';
         progressPercent.textContent = '100%';
         progressSpeed.textContent = '';
@@ -2258,7 +2354,7 @@ function openDownloadModal(videoObj, streamsObj, currentActiveStream, forceClien
         if (selected.type === 'direct') directBtn.style.display = 'inline-flex';
         cancelBtn.style.display = 'none';
         statusMsg.textContent = `Download error: ${err.message}`;
-        statusMsg.style.color = '#e50914';
+        statusMsg.style.color = 'var(--danger)';
         statusMsg.style.display = 'block';
       }
     });

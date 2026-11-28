@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="iso-8859-1"?>
+<swf version="8" compressed="1">
+  <Header framerate="30" frames="1">
+    <size><Rectangle left="0" right="12800" top="0" bottom="8000"/></size>
+    <tags>
+      <SetBackgroundColor><color><Color red="14" green="8" blue="24"/></color></SetBackgroundColor>
+      <DefineVideoStream objectID="1" frames="0" width="160" height="120" deblocking="0" smoothing="0" codec="0"/>
+      <DefineSprite objectID="2" frames="1">
+        <tags>
+          <PlaceObject2 replace="0" depth="1" objectID="1" name="video"/>
+          <ShowFrame/>
+          <End/>
+        </tags>
+      </DefineSprite>
+      <Export>
+        <symbols>
+          <Symbol objectID="2" name="VideoDisplay"/>
+        </symbols>
+      </Export>
+      <ShowFrame/>
+      <End/>
+    </tags>
+  </Header>
+</swf>

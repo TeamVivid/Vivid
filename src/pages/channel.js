@@ -21,6 +21,7 @@ import { escapeHtml } from '../router.js';
 import { getPlaylists } from '../playlistManager.js';
 import { videoCard, verifiedBadge } from './home.js';
 import { renderComment, attachReplyListeners } from './watch.js';
+import { icon } from '../icons.js';
 
 export async function renderChannel(app, params) {
   const channelId = params.id;
@@ -64,7 +65,7 @@ export async function renderChannel(app, params) {
   <div class="channel-name-lg">${escapeHtml(data.name || '')}${verifiedBadge(data.verified)}</div>
   ${data.handle ? `<div class="channel-handle">${escapeHtml(data.handle)}</div>` : ''}
   ${data.subscriberCount ? `<div class="channel-sub-count">${escapeHtml(data.subscriberCount)}</div>` : ''}
-  <button id="sub-btn" style="margin-top:8px; padding:6px 16px; background:#e50914; color:#fff; border:none; border-radius:16px; font-weight:bold; cursor:pointer;">
+  <button id="sub-btn" class="sub-btn${isSubscribed ? ' subscribed' : ''}">
   ${isSubscribed ? 'Unsubscribe' : 'Subscribe'}
   </button>
   </div>
@@ -89,7 +90,7 @@ export async function renderChannel(app, params) {
     <button class="channel-tab" data-tab="search">Search</button>
     </div>
 
-    <div id="channel-sorts" style="margin-bottom:1rem; display:none; gap:8px;"></div>
+    <div id="channel-sorts" style="display:none;"></div>
 
     <div class="video-grid" id="channel-content"></div>
     <div id="community-content" style="display:none;"></div>
@@ -182,13 +183,13 @@ export async function renderChannel(app, params) {
     const q = e.target.querySelector('input').value.trim();
     if (!q) return;
     const results = document.getElementById('channel-search-results');
-    results.innerHTML = '<div class="loading" style="grid-column:1/-1;"><div class="spinner"></div></div>';
+    results.innerHTML = '<div class="loading grid-span"><div class="spinner"></div></div>';
     loadMoreBtn.style.display = 'none';
     try {
       const res = await searchChannel(channelId, q);
       contToken = res.continuationToken || '';
       results.innerHTML = (res.items || []).map(renderItem).join('')
-        || `<p style="color:var(--text-muted);grid-column:1/-1;">${escapeHtml(res.error || 'No results found')}</p>`;
+        || `<p class="empty-note grid-span">${escapeHtml(res.error || 'No results found')}</p>`;
       if (contToken) loadMoreBtn.style.display = 'block';
     } catch (err) {
       results.innerHTML = `<div class="error-msg">${escapeHtml(err.message)}</div>`;
@@ -211,7 +212,7 @@ export async function renderChannel(app, params) {
     try {
       const res = await getPostComments(postId, channelId, box.dataset.token || null);
       if (res.error && !res.comments?.length) {
-        box.insertAdjacentHTML('beforeend', `<p style="color:var(--text-muted)">${escapeHtml(res.error)}</p>`);
+        box.insertAdjacentHTML('beforeend', `<p class="empty-note">${escapeHtml(res.error)}</p>`);
         delete box.dataset.loaded;
         return;
       }
@@ -222,7 +223,7 @@ export async function renderChannel(app, params) {
       }
       attachReplyListeners(postId, '', true);
     } catch {
-      box.insertAdjacentHTML('beforeend', '<p style="color:var(--text-muted)">Failed to load comments</p>');
+      box.insertAdjacentHTML('beforeend', '<p class="empty-note">Failed to load comments</p>');
     }
   });
 
@@ -250,7 +251,7 @@ export async function renderChannel(app, params) {
         if (newTab === 'search') {
           contToken = '';
           content.innerHTML = `
-            <form class="channel-search" style="grid-column:1/-1;">
+            <form class="channel-search grid-span">
               <input type="search" class="form-input" placeholder="Search this channel">
               <button type="submit" class="channel-search-btn">Search</button>
             </form>
@@ -261,7 +262,7 @@ export async function renderChannel(app, params) {
           tabData = newTab === 'home' ? await getChannelHome(channelId) : await getChannelReleases(channelId);
           contToken = '';
           content.innerHTML = renderSections(tabData.sections || [])
-            || '<p style="color:var(--text-muted);grid-column:1/-1;">Nothing here</p>';
+            || '<p class="empty-note grid-span">Nothing here</p>';
         } else if (newTab === 'videos') {
           tabData = await getChannel(channelId);
           contToken = tabData.videosContinuationToken || '';
@@ -290,7 +291,7 @@ export async function renderChannel(app, params) {
           contToken = '';
           const html = [];
           for (const pl of tabData.playlists || []) {
-            if (pl.category) html.push(`<h2 style="grid-column: 1/-1; margin:1rem 0;">${escapeHtml(pl.category)}</h2>`);
+            if (pl.category) html.push(`<h2 class="channel-section-title grid-span">${escapeHtml(pl.category)}</h2>`);
             html.push(...(pl.items || []).map(p => playlistCard(p)));
           }
           content.innerHTML = html.join('');
@@ -339,11 +340,11 @@ export async function renderChannel(app, params) {
       if (subs.includes(channelId)) {
         subs = subs.filter(id => id !== channelId);
         subBtn.textContent = 'Subscribe';
-        subBtn.style.background = '#e50914';
+        subBtn.classList.remove('subscribed');
       } else {
         subs.push(channelId);
         subBtn.textContent = 'Unsubscribe';
-        subBtn.style.background = 'var(--bg-tertiary)';
+        subBtn.classList.add('subscribed');
       }
       localStorage.setItem('vivid_subs', JSON.stringify(subs));
       const token = localStorage.getItem('vivid_auth_token');
@@ -390,10 +391,10 @@ function playlistCard(p) {
   return `
     <div class="video-card">
       <a href="${href}" class="video-card-link">
-        <div class="video-card-thumb" style="position:relative;">
+        <div class="video-card-thumb">
           <img src="${proxyImageUrl(p.thumbnailUrl || '')}" alt="" loading="lazy">
-          <span class="video-card-duration" style="display:flex;align-items:center;gap:4px;">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg>
+          <span class="video-card-duration video-card-badge">
+            ${icon('play', 10)}
             ${escapeHtml(p.videoCount || '')}
           </span>
         </div>
@@ -412,26 +413,28 @@ function renderCommunityPost(p) {
     : (p.authorUrl ? `#${p.authorUrl.startsWith('/') ? p.authorUrl : '/' + p.authorUrl}` : '');
 
   const authorHtml = channelHref
-    ? `<a href="${channelHref}" style="font-weight:600;color:var(--text-primary);text-decoration:none;">${escapeHtml(p.authorName || '')}</a>`
-    : `<div style="font-weight:600;">${escapeHtml(p.authorName || '')}</div>`;
+    ? `<a href="${channelHref}" class="community-post-author">${escapeHtml(p.authorName || '')}</a>`
+    : `<div class="community-post-author">${escapeHtml(p.authorName || '')}</div>`;
 
-  const avatarHtml = channelHref
-    ? `<a href="${channelHref}"><img src="${proxyImageUrl(p.authorIconUrl || '')}" alt="" style="width:40px; height:40px; border-radius:50%;"></a>`
-    : `<img src="${proxyImageUrl(p.authorIconUrl || '')}" alt="" style="width:40px; height:40px; border-radius:50%;">`;
+  const avatarImg = `<img src="${proxyImageUrl(p.authorIconUrl || '')}" alt="" class="community-post-avatar">`;
+  const avatarHtml = channelHref ? `<a href="${channelHref}">${avatarImg}</a>` : avatarImg;
 
   return `
-    <div class="community-post" style="background:var(--bg-card); padding:1rem; border-radius:8px; margin-bottom:1rem; border:1px solid var(--border-color);">
-      <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
+    <div class="community-post">
+      <div class="community-post-head">
         ${avatarHtml}
         <div>
           ${authorHtml}
-          <div style="font-size:0.85rem; color:var(--text-muted);">${escapeHtml(p.time || '')}</div>
+          <div class="community-post-time">${escapeHtml(p.time || '')}</div>
         </div>
       </div>
-      <div style="margin-bottom:12px; white-space:pre-wrap;">${escapeHtml(p.message || '')}</div>
-      ${p.imageUrl ? `<img src="${proxyImageUrl(p.imageUrl)}" style="max-width:100%; border-radius:8px; margin-bottom:12px; max-height:500px; object-fit:contain;" alt="">` : ''}
-      ${p.video ? `<div style="margin-bottom:12px; border:1px solid var(--border-color); border-radius:8px; overflow:hidden;">${videoCard(p.video)}</div>` : ''}
-      <div style="color:var(--text-muted);font-size:0.85rem;display:flex;align-items:center;gap:12px;"><span style="display:flex;align-items:center;gap:5px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 9V5a3 3 0 00-3-3l-4 9v11h11.28a2 2 0 002-1.7l1.38-9a2 2 0 00-2-2.3H14z"/><path d="M7 22H4a2 2 0 01-2-2v-7a2 2 0 012-2h3"/></svg> ${escapeHtml(p.upvotes || '0')}</span>${p.id ? `<button class="community-comments-btn" data-post="${p.id}" title="Comments"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>${escapeHtml(p.commentCount || '')}</button>` : ''}</div>
+      <div class="community-post-text">${escapeHtml(p.message || '')}</div>
+      ${p.imageUrl ? `<img src="${proxyImageUrl(p.imageUrl)}" class="community-post-image" alt="">` : ''}
+      ${p.video ? `<div class="community-post-video">${videoCard(p.video)}</div>` : ''}
+      <div class="community-post-foot">
+        <span class="community-stat">${icon('thumbUp', 14)} ${escapeHtml(p.upvotes || '0')}</span>
+        ${p.id ? `<button class="community-comments-btn" data-post="${p.id}" title="Comments">${icon('comment', 14)}${escapeHtml(p.commentCount || '')}</button>` : ''}
+      </div>
       ${p.id ? `<div class="community-comments" id="cc-${p.id}" hidden></div>` : ''}
     </div>
   `;

@@ -287,7 +287,10 @@ function parseInnertubeResult(data, videoId, usedClient, decipherFn = null, poTo
 
   if (streamingData.hlsManifestUrl) {
     result.hlsManifestUrl = streamingData.hlsManifestUrl;
-    result.isLivestream = true;
+    const hasFiles = result.videoStreams.length || result.audioStreams.length || result.combinedStreams.length;
+    if (data?.videoDetails?.isLive || (!hasFiles && data?.videoDetails?.isLive !== false && !data?.videoDetails?.lengthSeconds)) {
+      result.isLivestream = true;
+    }
   }
   if (streamingData.dashManifestUrl) {
     result.dashManifestUrl = streamingData.dashManifestUrl;

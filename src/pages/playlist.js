@@ -21,6 +21,8 @@ import { proxyImageUrl, getPlaylist } from '../api.js';
 import { escapeHtml } from '../router.js';
 import { getPlaylists, removeVideoFromPlaylist } from '../playlistManager.js';
 import { startShuffle, stopShuffle } from '../shuffle.js';
+import { icon } from '../icons.js';
+import { formatViews, formatPublished } from '../format.js';
 
 export async function renderPlaylist(app, params) {
   const listId = params.list;
@@ -75,11 +77,7 @@ export async function renderPlaylist(app, params) {
         <div class="playlist-cover">
           ${firstVideo?.thumbnailUrl
             ? `<img src="${proxyImageUrl(firstVideo.thumbnailUrl)}" alt="">`
-            : `<div class="playlist-cover-placeholder">
-                <svg width="48" height="48" viewBox="0 0 24 24" fill="currentColor" opacity="0.3">
-                  <path d="M4 6h16M4 10h16M4 14h8M4 18h8M15 14l5 3-5 3V14z"/>
-                </svg>
-               </div>`
+            : `<div class="playlist-cover-placeholder">${icon('playlists', 48)}</div>`
           }
           <div class="playlist-cover-overlay"></div>
         </div>
@@ -93,31 +91,32 @@ export async function renderPlaylist(app, params) {
             ${videos.length ? `<span>${videos.length} videos</span>` : ''}
             ${data.viewCount ? `<span>${escapeHtml(data.viewCount)}</span>` : ''}
           </div>
-          <div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:1rem;">
+          <div class="playlist-actions">
             ${firstVideo ? `
               <a href="#/watch?v=${firstVideo.videoId || firstVideo.id}&list=${listId}" class="playlist-play-btn">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg>
+                ${icon('play', 16)}
                 Play all
               </a>
-              <a href="#/watch?v=${firstVideo.videoId || firstVideo.id}&list=${listId}&audio=1" class="playlist-play-btn" style="background:var(--bg-tertiary);color:var(--text-primary);" title="Play playlist in audio-only listen mode">
-                🎧 Audio Only
+              <a href="#/watch?v=${firstVideo.videoId || firstVideo.id}&list=${listId}&audio=1" class="playlist-play-btn secondary" title="Play playlist in audio-only listen mode">
+                ${icon('headphones', 16)}
+                Audio Only
               </a>
             ` : ''}
             ${isLocal && videos.length > 1 ? `
-              <button id="shuffle-pl-btn" class="playlist-play-btn" style="background:var(--bg-tertiary);color:var(--text-primary);cursor:pointer;" title="Shuffle videos in this playlist">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+              <button id="shuffle-pl-btn" class="playlist-play-btn secondary" title="Shuffle videos in this playlist">
+                ${icon('shuffle', 16)}
                 Shuffle
               </button>
             ` : ''}
             ${!isLocal && videos.length > 1 ? `
-              <button id="shuffle-play-btn" class="playlist-play-btn" style="background:var(--bg-tertiary);color:var(--text-primary);cursor:pointer;" title="Play this playlist in random order">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>
+              <button id="shuffle-play-btn" class="playlist-play-btn secondary" title="Play this playlist in random order">
+                ${icon('shuffle', 16)}
                 Shuffle
               </button>
             ` : ''}
             ${!isLocal && videos.length > 0 ? `
-              <button id="import-this-pl-btn" class="playlist-play-btn" style="background:var(--bg-tertiary);color:var(--text-primary);cursor:pointer;" title="Import to My Playlists">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <button id="import-this-pl-btn" class="playlist-play-btn secondary" title="Import to My Playlists">
+                ${icon('download', 16)}
                 Save to Local Playlists
               </button>
             ` : ''}
@@ -127,7 +126,7 @@ export async function renderPlaylist(app, params) {
 
       <div class="playlist-track-list">
         ${videos.map((v, i) => renderPlaylistTrack(v, i, listId, isLocal)).join('')}
-        ${videos.length === 0 ? '<p style="color:var(--text-muted);padding:2rem;text-align:center;">No videos in this playlist</p>' : ''}
+        ${videos.length === 0 ? '<p class="empty-note">No videos in this playlist</p>' : ''}
       </div>
     </div>
   `;
@@ -188,31 +187,31 @@ function renderPlaylistTrack(v, i, listId, isLocal) {
         : `<span>${escapeHtml(authorName)}</span>`)
     : '';
 
-  const stats = [v.views, v.publishDate].filter(Boolean).map(escapeHtml).join(' • ');
+  const stats = [formatViews(v.views), formatPublished(v.publishDate)].filter(Boolean).map(escapeHtml).join(' • ');
   const statsHtml = stats ? `<span class="playlist-track-stats">${stats}</span>` : '';
 
   return `
-    <div style="display:flex; align-items:center; gap:8px;">
-      <div class="playlist-track" onclick="if (!event.target.closest('a')) location.hash = '${href}';" style="flex:1; cursor:pointer;">
+    <div class="playlist-track-row">
+      <div class="playlist-track" onclick="if (!event.target.closest('a')) location.hash = '${href}';">
         <span class="playlist-track-num">${i + 1}</span>
         <a href="${href}" class="playlist-track-thumb" tabindex="-1">
           <img src="${proxyImageUrl(v.thumbnailUrl || '')}" alt="" loading="lazy">
           ${v.duration ? `<span class="video-card-duration">${escapeHtml(v.duration)}</span>` : ''}
         </a>
         <div class="playlist-track-info">
-          <a href="${href}" class="playlist-track-title" style="display:block;text-decoration:none;">${escapeHtml(v.title || '')}</a>
+          <a href="${href}" class="playlist-track-title">${escapeHtml(v.title || '')}</a>
           <div class="playlist-track-meta">
             ${authorHtml}
             ${statsHtml}
           </div>
         </div>
       </div>
-      <a href="#/watch?v=${videoId}&list=${listId}&audio=1" title="Play audio only (Listen mode)" style="color:var(--text-muted);padding:8px;text-decoration:none;font-size:1.1rem;display:flex;align-items:center;">
-        🎧
+      <a href="#/watch?v=${videoId}&list=${listId}&audio=1" class="icon-btn" title="Play audio only (Listen mode)" aria-label="Play audio only">
+        ${icon('headphones', 18)}
       </a>
       ${isLocal ? `
-        <button class="remove-track-btn" data-vid="${videoId}" title="Remove video" style="background:none;border:none;color:var(--text-muted);padding:8px;cursor:pointer;">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        <button class="remove-track-btn icon-btn" data-vid="${videoId}" title="Remove video" aria-label="Remove video">
+          ${icon('close', 18)}
         </button>
       ` : ''}
     </div>

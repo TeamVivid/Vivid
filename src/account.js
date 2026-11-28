@@ -19,6 +19,7 @@
 
 import { registerAccount, loginAccount, getAccountMe, syncAccount, logoutAccount, deleteAccount } from './api.js';
 import { getPlaylists, savePlaylists } from './playlistManager.js';
+import { icon } from './icons.js';
 
 const TOKEN_KEY = 'vivid_auth_token';
 const USERNAME_KEY = 'vivid_auth_username';
@@ -80,7 +81,7 @@ export function openAccountModal() {
       <div class="modal-box" role="dialog" aria-modal="true">
         <div class="modal-header">
           <h2 class="modal-title">Account</h2>
-          <button class="modal-close-btn" id="account-close-btn">&times;</button>
+          <button class="modal-close-btn" id="account-close-btn" aria-label="Close">${icon('close', 20, { stroke: 2.5 })}</button>
         </div>
 
         <div class="modal-tabs">
@@ -89,7 +90,7 @@ export function openAccountModal() {
         </div>
 
         <div class="modal-body">
-          <div id="account-alert" class="modal-alert" style="display:none;"></div>
+          <div id="account-alert" class="modal-alert error" style="display:none;"></div>
 
           <form id="login-form" class="account-tab-pane active">
             <div class="form-group">
@@ -100,7 +101,7 @@ export function openAccountModal() {
               <label for="login-password">Password</label>
               <input type="password" id="login-password" class="form-input" required autocomplete="current-password">
             </div>
-            <button type="submit" class="modal-btn-primary" style="width:100%; margin-top:1rem;">Log In</button>
+            <button type="submit" class="modal-btn-primary btn-block">Log In</button>
           </form>
 
           <form id="register-form" class="account-tab-pane" style="display:none;">
@@ -112,7 +113,7 @@ export function openAccountModal() {
               <label for="register-password">Choose a Password</label>
               <input type="password" id="register-password" class="form-input" required autocomplete="new-password" minlength="4">
             </div>
-            <button type="submit" class="modal-btn-primary" style="width:100%; margin-top:1rem;">Create Account</button>
+            <button type="submit" class="modal-btn-primary btn-block">Create Account</button>
           </form>
         </div>
       </div>
@@ -125,7 +126,7 @@ export function openAccountModal() {
       <div class="modal-box" role="dialog" aria-modal="true">
         <div class="modal-header">
           <h2 class="modal-title">My Account</h2>
-          <button class="modal-close-btn" id="account-close-btn">&times;</button>
+          <button class="modal-close-btn" id="account-close-btn" aria-label="Close">${icon('close', 20, { stroke: 2.5 })}</button>
         </div>
 
         <div class="modal-body">
@@ -152,27 +153,27 @@ export function openAccountModal() {
 
           <div class="account-actions-list">
             <button id="account-sync-btn" class="account-action-btn">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.3"/></svg>
+              ${icon('sync', 18)}
               <span>Sync Subscriptions & Playlists</span>
             </button>
             <a href="#/playlists" id="account-view-pl-btn" class="account-action-btn">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+              ${icon('playlists', 18)}
               <span>View My Playlists</span>
             </a>
             <button id="account-logout-btn" class="account-action-btn account-logout">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+              ${icon('logout', 18)}
               <span>Log Out</span>
             </button>
-            <button id="account-delete-btn" class="account-action-btn account-logout">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+            <button id="account-delete-btn" class="account-action-btn account-danger">
+              ${icon('trash', 18)}
               <span>Delete Account</span>
             </button>
-            <form id="account-delete-form" style="display:none;">
+            <form id="account-delete-form" class="account-delete-form" style="display:none;">
               <div class="form-group">
                 <label for="delete-password">Confirm your password to permanently delete your account and its synced data</label>
                 <input type="password" id="delete-password" class="form-input" required autocomplete="current-password">
               </div>
-              <button type="submit" class="modal-btn-primary" style="width:100%; margin-top:1rem;">Delete Permanently</button>
+              <button type="submit" class="modal-btn-danger btn-block">Delete Permanently</button>
             </form>
           </div>
         </div>
@@ -266,7 +267,7 @@ export function openAccountModal() {
 
     syncBtn.addEventListener('click', async () => {
       syncBtn.disabled = true;
-      syncBtn.textContent = 'Syncing...';
+      syncBtn.innerHTML = `${icon('sync', 18, { cls: 'spin' })}<span>Syncing...</span>`;
       try {
         const localSubs = JSON.parse(localStorage.getItem('vivid_subs') || '[]');
         const localPl = getPlaylists();
@@ -282,18 +283,15 @@ export function openAccountModal() {
           }
         }
         statusBox.textContent = 'Synchronization completed successfully!';
-        statusBox.className = 'modal-alert modal-alert-success';
+        statusBox.className = 'modal-alert success';
         statusBox.style.display = 'block';
       } catch (err) {
         statusBox.textContent = `Sync error: ${err.message}`;
-        statusBox.className = 'modal-alert';
+        statusBox.className = 'modal-alert error';
         statusBox.style.display = 'block';
       }
       syncBtn.disabled = false;
-      syncBtn.innerHTML = `
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.3"/></svg>
-        <span>Sync Subscriptions & Playlists</span>
-      `;
+      syncBtn.innerHTML = `${icon('sync', 18)}<span>Sync Subscriptions & Playlists</span>`;
     });
 
     deleteBtn.addEventListener('click', () => {
@@ -306,7 +304,7 @@ export function openAccountModal() {
         await deleteAccount(token, deleteForm.querySelector('#delete-password').value);
       } catch (err) {
         statusBox.textContent = err.message || 'Account deletion failed';
-        statusBox.className = 'modal-alert';
+        statusBox.className = 'modal-alert error';
         statusBox.style.display = 'block';
         return;
       }

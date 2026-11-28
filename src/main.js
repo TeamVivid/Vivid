@@ -21,7 +21,7 @@ import '@fontsource/inter/latin-400.css';
 import '@fontsource/inter/latin-500.css';
 import '@fontsource/inter/latin-600.css';
 import '@fontsource/inter/latin-700.css';
-import { route, handleRoute, navigate } from './router.js';
+import { route, handleRoute, navigate, escapeHtml } from './router.js';
 import { renderHome } from './pages/home.js';
 import { renderSearch } from './pages/search.js';
 import { renderWatch } from './pages/watch.js';
@@ -31,7 +31,10 @@ import { renderUserPlaylists } from './pages/userPlaylists.js';
 import { renderPrivacy } from './pages/privacy.js';
 import { getSearchSuggestions } from './api.js';
 import { applySettings, openSettingsModal, getSettings, saveSettings } from './settings.js';
+import { setupMobileApp } from './mobile.js';
 import { openAccountModal, updateAuthHeaderBtn, checkAndSyncOnStartup } from './account.js';
+import { dismissTopModal } from './dialog.js';
+import { icon } from './icons.js';
 
 if (location.pathname !== '/' && !location.hash) {
   const target = location.pathname + location.search;
@@ -61,6 +64,7 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   }).catch(() => {});
   applySettings();
+  setupMobileApp();
   checkAndSyncOnStartup();
   updateAuthHeaderBtn();
 
@@ -108,35 +112,35 @@ window.addEventListener('DOMContentLoaded', () => {
   
   const suggestBox = document.createElement('div');
   suggestBox.className = 'search-suggestions';
-  suggestBox.style.cssText = 'display:none; position:absolute; top:100%; left:0; right:0; background:var(--bg-main, #121212); border:1px solid var(--border-color); border-radius:4px; z-index:100; max-height:300px; overflow-y:auto; box-shadow:0 4px 6px rgba(0,0,0,0.5); opacity:1;';
-  searchForm.style.position = 'relative';
   searchForm.appendChild(suggestBox);
+
+  const hideSuggestions = () => suggestBox.classList.remove('open');
 
   let suggestTimeout;
   searchInput.addEventListener('input', (e) => {
     clearTimeout(suggestTimeout);
     suggestTimeout = setTimeout(async () => {
       const q = e.target.value.trim();
-      if (!q) { suggestBox.style.display = 'none'; return; }
+      if (!q) { hideSuggestions(); return; }
       try {
         const data = await getSearchSuggestions(q);
-        if (!data.suggestions?.length) { suggestBox.style.display = 'none'; return; }
-        suggestBox.innerHTML = data.suggestions.map(s => 
-          `<div class="suggestion-item" data-q="${s.replace(/"/g, '&quot;')}" style="padding:8px 12px; cursor:pointer; border-bottom:1px solid var(--border-color);">${s}</div>`
+        if (!data.suggestions?.length) { hideSuggestions(); return; }
+        suggestBox.innerHTML = data.suggestions.map(s =>
+          `<div class="search-suggestion" role="option" data-q="${escapeHtml(s).replace(/"/g, '&quot;')}">${icon('search', 14, { stroke: 2.5 })}<span>${escapeHtml(s)}</span></div>`
         ).join('');
-        suggestBox.style.display = 'block';
+        suggestBox.classList.add('open');
       } catch(er) {}
     }, 200);
   });
 
 
   document.addEventListener('click', (e) => {
-    if (!searchForm.contains(e.target)) suggestBox.style.display = 'none';
+    if (!searchForm.contains(e.target)) hideSuggestions();
   });
 
     searchForm.addEventListener('submit', (e) => {
       e.preventDefault();
-      suggestBox.style.display = 'none';
+      hideSuggestions();
       const query = searchInput.value.trim();
       if (query) {
         navigate(`/results?search_query=${encodeURIComponent(query)}`);
@@ -144,10 +148,11 @@ window.addEventListener('DOMContentLoaded', () => {
     });
 
     suggestBox.addEventListener('click', (e) => {
-      if (e.target.classList.contains('suggestion-item')) {
-        const query = e.target.dataset.q;
+      const item = e.target.closest('.search-suggestion');
+      if (item) {
+        const query = item.dataset.q;
         searchInput.value = query;
-        suggestBox.style.display = 'none';
+        hideSuggestions();
         navigate(`/results?search_query=${encodeURIComponent(query)}`);
       }
     });
@@ -156,7 +161,7 @@ window.addEventListener('DOMContentLoaded', () => {
       e.preventDefault();
       const query = searchInput.value.trim();
       if (query) {
-        suggestBox.style.display = 'none';
+        hideSuggestions();
         navigate(`/results?search_query=${encodeURIComponent(query)}`);
       }
     });
@@ -189,6 +194,10 @@ window.addEventListener('DOMContentLoaded', () => {
       navigate('/playlists');
     });
   }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !e.defaultPrevented) dismissTopModal();
+  });
 
   handleRoute();
 });

@@ -17,14 +17,17 @@
  */
 
 
+import { icon } from './icons.js';
+import { VIDEO_CODECS, AUDIO_CODECS } from './codecs.js';
+
 export const THEMES = [
-  { id: 'dark', name: 'Dark (Default)' },
-  { id: 'oled', name: 'OLED Pure Black' },
-  { id: 'dracula', name: 'Dracula' },
-  { id: 'nord', name: 'Nord' },
-  { id: 'catppuccin', name: 'Catppuccin Mocha' },
-  { id: 'cyberpunk', name: 'Cyberpunk' },
-  { id: 'light', name: 'Light' },
+  { id: 'dark', name: 'Dark (Default)', bg: '#0f0f0f', surface: '#1a1a1a', accent: '#7c4dff' },
+  { id: 'oled', name: 'OLED Pure Black', bg: '#000000', surface: '#141414', accent: '#8b5cf6' },
+  { id: 'dracula', name: 'Dracula', bg: '#282a36', surface: '#44475a', accent: '#bd93f9' },
+  { id: 'nord', name: 'Nord', bg: '#2e3440', surface: '#434c5e', accent: '#88c0d0' },
+  { id: 'catppuccin', name: 'Catppuccin Mocha', bg: '#1e1e2e', surface: '#313244', accent: '#cba6f7' },
+  { id: 'cyberpunk', name: 'Cyberpunk', bg: '#0b0e14', surface: '#1b2234', accent: '#ff007f' },
+  { id: 'light', name: 'Light', bg: '#f9f9f9', surface: '#ffffff', accent: '#7c4dff' },
 ];
 
 export const AUTOPLAY_MODES = {
@@ -66,6 +69,9 @@ export const DEFAULT_SETTINGS = {
   autoplayCountdown: 0,
   defaultAudioQuality: 'high',
   loopVideo: false,
+  playbackSpeed: 1,
+  preferredVideoCodec: 'auto',
+  preferredAudioCodec: 'auto',
   trySabr: true,
   disablePopularHome: false,
   showShortsInResults: false,
@@ -128,233 +134,201 @@ export function applySettings(settings = getSettings()) {
   root.setAttribute('data-layout', settings.layoutStyle);
 }
 
+const PANES = [
+  { id: 'appearance', label: 'Appearance', icon: 'palette' },
+  { id: 'playback', label: 'Playback', icon: 'autoplay' },
+  { id: 'sponsorblock', label: 'SponsorBlock', icon: 'shield' },
+];
+
+const seg = (key, options, value, extra = '') => `
+  <div class="segmented" role="radiogroup" data-key="${key}" ${extra}>
+    ${options.map(([v, label]) => `<button type="button" role="radio" aria-checked="${String(v) === String(value)}" class="${String(v) === String(value) ? 'active' : ''}" data-value="${v}">${label}</button>`).join('')}
+  </div>`;
+
+const toggle = (key, checked) => `
+  <label class="setting-switch">
+    <input type="checkbox" data-key="${key}" ${checked ? 'checked' : ''}>
+    <span class="setting-slider"></span>
+  </label>`;
+
+const row = (label, desc, control) => `
+  <div class="setting-item">
+    <div class="setting-info">
+      <div class="setting-label">${label}</div>
+      ${desc ? `<div class="setting-desc">${desc}</div>` : ''}
+    </div>
+    ${control}
+  </div>`;
+
+const SB_ACTIONS = [['skip_show', 'Skip'], ['show_only', 'Show'], ['disabled', 'Off']];
+
+
 export function openSettingsModal() {
-  const existing = document.getElementById('settings-modal');
-  if (existing) existing.remove();
+  document.getElementById('settings-modal')?.remove();
 
-  const settings = getSettings();
+  let cur = getSettings();
+  const page = document.createElement('div');
+  page.id = 'settings-modal';
+  page.className = 'settings-page';
+  page.setAttribute('role', 'dialog');
+  page.setAttribute('aria-modal', 'true');
+  page.setAttribute('aria-label', 'Settings');
 
-  const modal = document.createElement('div');
-  modal.id = 'settings-modal';
-  modal.className = 'modal-backdrop';
+  const themeCard = (t) => `
+    <button type="button" class="theme-card${cur.theme === t.id ? ' active' : ''}" data-theme-id="${t.id}" aria-pressed="${cur.theme === t.id}">
+      <span class="theme-preview" style="background:${t.bg}">
+        <span class="tp-surface" style="background:${t.surface}"></span>
+        <span class="tp-dot" style="background:${t.accent}"></span>
+      </span>
+      <span class="theme-name">${t.name}</span>
+    </button>`;
 
-  modal.innerHTML = `
-    <div class="modal-box" role="dialog" aria-modal="true">
-      <div class="modal-header">
-        <h2 class="modal-title">Settings</h2>
-        <button class="modal-close-btn" id="modal-close-btn" aria-label="Close settings">&times;</button>
-      </div>
+  const sbCard = ([key, c]) => `
+    <div class="sb-card" style="--cat-color:${c.color}">
+      <div class="sb-name">${c.name}</div>
+      ${seg('cat', SB_ACTIONS, cur.sponsorCategories[key] || c.defaultBehavior, `data-cat="${key}"`)}
+    </div>`;
 
-      <div class="modal-tabs">
-        <button class="modal-tab active" data-tab="tab-appearance">Appearance</button>
-        <button class="modal-tab" data-tab="tab-playback">Playback & SABR</button>
-        <button class="modal-tab" data-tab="tab-sponsorblock">SponsorBlock</button>
-      </div>
+  page.innerHTML = `
+    <div class="settings-top">
+      <h2 class="settings-heading">Settings</h2>
+      <button type="button" class="modal-close-btn" id="settings-close" aria-label="Close settings">${icon('close', 20, { stroke: 2.5 })}</button>
+    </div>
+    <div class="settings-layout">
+      <nav class="settings-nav" aria-label="Settings sections">
+        ${PANES.map((p, i) => `<button type="button" class="settings-nav-btn${i === 0 ? ' active' : ''}" data-pane="${p.id}">${icon(p.icon, 18)}<span>${p.label}</span></button>`).join('')}
+      </nav>
+      <div class="settings-content">
 
-      <div class="modal-body">
-        <div class="settings-tab-pane active" id="tab-appearance">
-          <div class="setting-item">
-            <div class="setting-info">
-              <label class="setting-label">Theme</label>
-              <div class="setting-desc">Choose your visual color theme</div>
+        <section class="settings-pane active" id="pane-appearance">
+          <h3 class="settings-group-title">Theme</h3>
+          <div class="theme-grid" id="theme-grid">${THEMES.map(themeCard).join('')}</div>
+
+          <h3 class="settings-group-title">Layout</h3>
+          <div class="settings-group">
+            ${row('Video layout', 'Show videos as a grid of cards or as a list', seg('layoutStyle', [['grid', 'Grid'], ['list', 'List']], cur.layoutStyle))}
+            ${row('Interface size', 'Scales text, cards and thumbnails', seg('uiScale', [['normal', 'Standard'], ['large', 'Large'], ['xlarge', 'Extra large']], cur.uiScale))}
+          </div>
+
+          <h3 class="settings-group-title">Content</h3>
+          <div class="settings-group">
+            ${row('Hide popular on home', 'Do not show trending videos on the home page', toggle('disablePopularHome', cur.disablePopularHome))}
+            ${row('Shorts in search', 'Show the Shorts shelf and filter on the results page', toggle('showShortsInResults', cur.showShortsInResults))}
+          </div>
+        </section>
+
+        <section class="settings-pane" id="pane-playback">
+          <h3 class="settings-group-title">Quality</h3>
+          <div class="settings-group">
+            ${row('Video quality', 'Preferred stream resolution', seg('defaultQuality', [['auto', 'Auto'], ['1080', '1080p'], ['720', '720p'], ['480', '480p'], ['360', '360p']], cur.defaultQuality))}
+            ${row('Audio quality', 'Used for audio only mode and downloads', seg('defaultAudioQuality', Object.entries(AUDIO_QUALITIES), cur.defaultAudioQuality))}
+            ${row('SABR streaming', 'Decode adaptive SABR streams in the browser when available', toggle('trySabr', cur.trySabr))}
+          </div>
+
+          <h3 class="settings-group-title">Codecs</h3>
+          <div class="settings-group">
+            ${row('Video codec', 'Preferred when a resolution offers it, otherwise falls back automatically', seg('preferredVideoCodec', Object.entries(VIDEO_CODECS), cur.preferredVideoCodec))}
+            ${row('Audio codec', 'Opus is usually higher quality, AAC is more compatible', seg('preferredAudioCodec', Object.entries(AUDIO_CODECS), cur.preferredAudioCodec))}
+          </div>
+
+          <h3 class="settings-group-title">Autoplay</h3>
+          <div class="settings-group">
+            ${row('Play next video', 'When to continue after a video ends', seg('autoplayMode', Object.entries(AUTOPLAY_MODES), cur.autoplayMode))}
+            ${row('Countdown', 'Wait before the next video starts', seg('autoplayCountdown', [[0, 'Off'], [3, '3s'], [5, '5s'], [10, '10s'], [15, '15s']], cur.autoplayCountdown, 'data-number="1"'))}
+          </div>
+        </section>
+
+        <section class="settings-pane" id="pane-sponsorblock">
+          <div class="settings-group">
+            ${row('Enable SponsorBlock', 'Mark sponsored parts on the timeline and skip them', toggle('sponsorBlockEnabled', cur.sponsorBlockEnabled))}
+          </div>
+          <div id="sb-body" class="${cur.sponsorBlockEnabled ? '' : 'sb-disabled'}">
+            <div class="sb-tools">
+              <span>Set all to</span>
+              <button type="button" class="search-chip" data-preset="skip_show">Skip</button>
+              <button type="button" class="search-chip" data-preset="show_only">Show</button>
+              <button type="button" class="search-chip" data-preset="disabled">Off</button>
             </div>
-            <select id="setting-theme" class="setting-select">
-              ${THEMES.map(t => `<option value="${t.id}" ${settings.theme === t.id ? 'selected' : ''}>${t.name}</option>`).join('')}
-            </select>
+            <p class="sb-legend"><b>Skip</b> jumps over the segment and marks it · <b>Show</b> only marks it on the timeline · <b>Off</b> ignores it</p>
+            <div class="sb-grid">${Object.entries(SPONSOR_CATEGORIES).map(sbCard).join('')}</div>
           </div>
+        </section>
 
-          <div class="setting-item">
-            <div class="setting-info">
-              <label class="setting-label">Results Layout</label>
-              <div class="setting-desc">Display video cards vertically (Grid) or horizontally (List)</div>
-            </div>
-            <select id="setting-layout" class="setting-select">
-              <option value="grid" ${settings.layoutStyle === 'grid' ? 'selected' : ''}>Vertical Grid (Default)</option>
-              <option value="list" ${settings.layoutStyle === 'list' ? 'selected' : ''}>Horizontal List</option>
-            </select>
-          </div>
-
-          <div class="setting-item">
-            <div class="setting-info">
-              <label class="setting-label">UI Sizing</label>
-              <div class="setting-desc">Scale UI size, cards, and thumbnails</div>
-            </div>
-            <select id="setting-scale" class="setting-select">
-              <option value="normal" ${settings.uiScale === 'normal' ? 'selected' : ''}>Standard</option>
-              <option value="large" ${settings.uiScale === 'large' ? 'selected' : ''}>Large (Comfortable)</option>
-              <option value="xlarge" ${settings.uiScale === 'xlarge' ? 'selected' : ''}>Extra Large</option>
-            </select>
-          </div>
-
-          <div class="setting-item">
-            <div class="setting-info">
-              <label class="setting-label">Disable Popular on Home</label>
-              <div class="setting-desc">Do not show popular/trending videos on the home page</div>
-            </div>
-            <label class="setting-switch">
-              <input type="checkbox" id="setting-disable-popular" ${settings.disablePopularHome ? 'checked' : ''}>
-              <span class="setting-slider"></span>
-            </label>
-          </div>
-
-          <div class="setting-item">
-            <div class="setting-info">
-              <label class="setting-label">Shorts in Search Results</label>
-              <div class="setting-desc">Show the Shorts shelf and Shorts filter on the results page</div>
-            </div>
-            <label class="setting-switch">
-              <input type="checkbox" id="setting-shorts-results" ${settings.showShortsInResults ? 'checked' : ''}>
-              <span class="setting-slider"></span>
-            </label>
-          </div>
-        </div>
-
-        <div class="settings-tab-pane" id="tab-playback">
-          <div class="setting-item">
-            <div class="setting-info">
-              <label class="setting-label">Default Quality</label>
-              <div class="setting-desc">Preferred video stream resolution</div>
-            </div>
-            <select id="setting-quality" class="setting-select">
-              <option value="auto" ${settings.defaultQuality === 'auto' ? 'selected' : ''}>Auto</option>
-              <option value="1080" ${settings.defaultQuality === '1080' ? 'selected' : ''}>1080p</option>
-              <option value="720" ${settings.defaultQuality === '720' ? 'selected' : ''}>720p</option>
-              <option value="480" ${settings.defaultQuality === '480' ? 'selected' : ''}>480p</option>
-              <option value="360" ${settings.defaultQuality === '360' ? 'selected' : ''}>360p</option>
-            </select>
-          </div>
-
-          <div class="setting-item">
-            <div class="setting-info">
-              <label class="setting-label">Default Audio Quality</label>
-              <div class="setting-desc">Preferred audio stream bitrate for audio only and downloads</div>
-            </div>
-            <select id="setting-audio-quality" class="setting-select">
-              ${Object.entries(AUDIO_QUALITIES).map(([k, v]) => `<option value="${k}" ${settings.defaultAudioQuality === k ? 'selected' : ''}>${v}</option>`).join('')}
-            </select>
-          </div>
-
-          <div class="setting-item">
-            <div class="setting-info">
-              <label class="setting-label">Autoplay Next Video</label>
-              <div class="setting-desc">When to automatically play the next video after one ends</div>
-            </div>
-            <select id="setting-autoplay" class="setting-select">
-              ${Object.entries(AUTOPLAY_MODES).map(([k, v]) => `<option value="${k}" ${settings.autoplayMode === k ? 'selected' : ''}>${v}</option>`).join('')}
-            </select>
-          </div>
-
-          <div class="setting-item">
-            <div class="setting-info">
-              <label class="setting-label">Autoplay Countdown</label>
-              <div class="setting-desc">Seconds to wait before the next video starts</div>
-            </div>
-            <select id="setting-autoplay-countdown" class="setting-select">
-              ${[0, 3, 5, 10, 15].map(n => `<option value="${n}" ${settings.autoplayCountdown === n ? 'selected' : ''}>${n ? `${n} seconds` : 'Off (instant)'}</option>`).join('')}
-            </select>
-          </div>
-
-          <div class="setting-item">
-            <div class="setting-info">
-              <label class="setting-label">Enable SABR Streaming</label>
-              <div class="setting-desc">Use client-side SABR decoding for adaptive streams when available</div>
-            </div>
-            <label class="setting-switch">
-              <input type="checkbox" id="setting-sabr" ${settings.trySabr ? 'checked' : ''}>
-              <span class="setting-slider"></span>
-            </label>
-          </div>
-        </div>
-
-        <div class="settings-tab-pane" id="tab-sponsorblock">
-          <div class="setting-item">
-            <div class="setting-info">
-              <label class="setting-label">Enable SponsorBlock</label>
-              <div class="setting-desc">Show colored segments and skip sponsored sections</div>
-            </div>
-            <label class="setting-switch">
-              <input type="checkbox" id="setting-sponsor-enabled" ${settings.sponsorBlockEnabled ? 'checked' : ''}>
-              <span class="setting-slider"></span>
-            </label>
-          </div>
-
-          <div class="sponsor-categories-header">
-            <span>Segment Category</span>
-            <span>Action</span>
-          </div>
-
-          <div class="sponsor-categories-list">
-            ${Object.entries(SPONSOR_CATEGORIES).map(([key, cat]) => {
-              const currentVal = settings.sponsorCategories[key] || cat.defaultBehavior;
-              return `
-                <div class="sponsor-cat-row">
-                  <div class="sponsor-cat-info">
-                    <span class="sponsor-color-indicator" style="background:${cat.color}"></span>
-                    <span>${cat.name}</span>
-                  </div>
-                  <select class="setting-select sponsor-cat-select" data-category="${key}">
-                    <option value="skip_show" ${currentVal === 'skip_show' ? 'selected' : ''}>Skip & Show</option>
-                    <option value="show_only" ${currentVal === 'show_only' ? 'selected' : ''}>Show only</option>
-                    <option value="disabled" ${currentVal === 'disabled' ? 'selected' : ''}>Disabled</option>
-                  </select>
-                </div>
-              `;
-            }).join('')}
-          </div>
-        </div>
-      </div>
-
-      <div class="modal-footer">
-        <button id="modal-cancel-btn" class="modal-btn-secondary">Cancel</button>
-        <button id="modal-save-btn" class="modal-btn-primary">Save & Apply</button>
       </div>
     </div>
   `;
 
-  document.body.appendChild(modal);
+  document.body.appendChild(page);
+  const prevOverflow = document.body.style.overflow;
+  document.body.style.overflow = 'hidden';
 
-  const close = () => modal.remove();
-  modal.querySelector('#modal-close-btn').addEventListener('click', close);
-  modal.querySelector('#modal-cancel-btn')?.addEventListener('click', close);
-  modal.addEventListener('click', (e) => {
-    if (e.target === modal) close();
+  const close = () => {
+    page.remove();
+    document.body.style.overflow = prevOverflow;
+  };
+  page._dismiss = close;
+  page.querySelector('#settings-close').addEventListener('click', close);
+
+  const update = (patch) => {
+    cur = { ...cur, ...patch, customLayout: true };
+    saveSettings(cur);
+  };
+
+  const setActive = (group, value) => {
+    group.querySelectorAll('button').forEach(b => {
+      const on = b.dataset.value === String(value);
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-checked', String(on));
+    });
+  };
+
+  page.addEventListener('click', (e) => {
+    const nav = e.target.closest('.settings-nav-btn');
+    if (nav) {
+      page.querySelectorAll('.settings-nav-btn').forEach(b => b.classList.toggle('active', b === nav));
+      page.querySelectorAll('.settings-pane').forEach(p => p.classList.toggle('active', p.id === `pane-${nav.dataset.pane}`));
+      page.querySelector('.settings-content').scrollTop = 0;
+      return;
+    }
+
+    const themeBtn = e.target.closest('.theme-card');
+    if (themeBtn) {
+      update({ theme: themeBtn.dataset.themeId });
+      page.querySelectorAll('.theme-card').forEach(b => {
+        b.classList.toggle('active', b === themeBtn);
+        b.setAttribute('aria-pressed', String(b === themeBtn));
+      });
+      return;
+    }
+
+    const preset = e.target.closest('[data-preset]');
+    if (preset) {
+      const sponsorCategories = {};
+      Object.keys(SPONSOR_CATEGORIES).forEach(k => { sponsorCategories[k] = preset.dataset.preset; });
+      update({ sponsorCategories });
+      page.querySelectorAll('.segmented[data-cat]').forEach(g => setActive(g, preset.dataset.preset));
+      return;
+    }
+
+    const optBtn = e.target.closest('.segmented button');
+    if (optBtn) {
+      const group = optBtn.parentElement;
+      const raw = optBtn.dataset.value;
+      setActive(group, raw);
+      if (group.dataset.cat) {
+        update({ sponsorCategories: { ...cur.sponsorCategories, [group.dataset.cat]: raw } });
+      } else {
+        update({ [group.dataset.key]: group.dataset.number ? parseInt(raw, 10) : raw });
+      }
+    }
   });
 
-  const tabButtons = modal.querySelectorAll('.modal-tab');
-  const tabPanes = modal.querySelectorAll('.settings-tab-pane');
-  tabButtons.forEach(btn => {
-    btn.addEventListener('click', () => {
-      tabButtons.forEach(b => b.classList.remove('active'));
-      tabPanes.forEach(p => p.classList.remove('active'));
-      btn.classList.add('active');
-      const target = modal.querySelector(`#${btn.dataset.tab}`);
-      if (target) target.classList.add('active');
-    });
-  });
-
-  modal.querySelector('#modal-save-btn').addEventListener('click', () => {
-    const updated = {
-      theme: modal.querySelector('#setting-theme').value,
-      layoutStyle: modal.querySelector('#setting-layout').value,
-      customLayout: true,
-      uiScale: modal.querySelector('#setting-scale').value,
-      defaultQuality: modal.querySelector('#setting-quality').value,
-      autoplayMode: modal.querySelector('#setting-autoplay').value,
-      autoplayCountdown: parseInt(modal.querySelector('#setting-autoplay-countdown').value, 10),
-      defaultAudioQuality: modal.querySelector('#setting-audio-quality').value,
-      loopVideo: settings.loopVideo,
-      trySabr: modal.querySelector('#setting-sabr').checked,
-      disablePopularHome: modal.querySelector('#setting-disable-popular')?.checked ?? false,
-      showShortsInResults: modal.querySelector('#setting-shorts-results')?.checked ?? false,
-      sponsorBlockEnabled: modal.querySelector('#setting-sponsor-enabled').checked,
-      sponsorCategories: {}
-    };
-
-    modal.querySelectorAll('.sponsor-cat-select').forEach(sel => {
-      updated.sponsorCategories[sel.dataset.category] = sel.value;
-    });
-
-    saveSettings(updated);
-    close();
+  page.addEventListener('change', (e) => {
+    const input = e.target.closest('input[type="checkbox"][data-key]');
+    if (!input) return;
+    update({ [input.dataset.key]: input.checked });
+    if (input.dataset.key === 'sponsorBlockEnabled') {
+      page.querySelector('#sb-body').classList.toggle('sb-disabled', !input.checked);
+    }
   });
 }

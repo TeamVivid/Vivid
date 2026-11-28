@@ -425,7 +425,7 @@ router.get('/image', async (req, res) => {
     if (!url) return res.status(400).json({ error: 'Missing url parameter' });
     if (url.startsWith('//')) url = 'https:' + url;
 
-    const allowed = ['i.ytimg.com', 'ggpht.com', 'yt3.googleusercontent.com', 'lh3.googleusercontent.com'];
+    const allowed = ['ytimg.com', 'gstatic.com', 'googleusercontent.com', 'ggpht.com'];
     const parsed = new URL(url);
     if (!allowed.some(d => parsed.hostname === d || parsed.hostname.endsWith(`.${d}`))) {
       return res.status(403).json({ error: 'Domain not allowed' });

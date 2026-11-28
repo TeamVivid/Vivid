@@ -20,21 +20,23 @@
 import { getPlaylists, createPlaylist, deletePlaylist, importYoutubePlaylist } from '../playlistManager.js';
 import { proxyImageUrl, getPlaylist } from '../api.js';
 import { escapeHtml } from '../router.js';
+import { icon } from '../icons.js';
+import { promptDialog, confirmDialog, alertDialog } from '../dialog.js';
 
 export function renderUserPlaylists(app) {
   document.title = 'My Playlists - Vivid';
   const playlists = getPlaylists();
 
   app.innerHTML = `
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem; flex-wrap:wrap; gap:1rem;">
-      <h1 class="page-title" style="margin:0;">My Playlists</h1>
-      <div style="display:flex; gap:8px;">
-        <button id="import-yt-btn" class="modal-btn-secondary" style="display:flex; align-items:center; gap:6px;">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+    <div class="page-header">
+      <h1 class="page-title">My Playlists</h1>
+      <div class="page-actions">
+        <button id="import-yt-btn" class="modal-btn-secondary">
+          ${icon('download', 16)}
           <span>Import YouTube Playlist</span>
         </button>
-        <button id="create-pl-btn" class="modal-btn-primary" style="display:flex; align-items:center; gap:6px;">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        <button id="create-pl-btn" class="modal-btn-primary">
+          ${icon('plus', 16, { stroke: 2.5 })}
           <span>New Playlist</span>
         </button>
       </div>
@@ -43,8 +45,8 @@ export function renderUserPlaylists(app) {
     <div class="video-grid" id="user-playlists-grid">
       ${playlists.map(p => renderPlaylistCard(p)).join('')}
       ${playlists.length === 0 ? `
-        <div style="grid-column: 1/-1; text-align:center; padding:3rem 1rem; color:var(--text-muted);">
-          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="margin-bottom:1rem; opacity:0.5;"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+        <div class="empty-state">
+          ${icon('playlists', 48)}
           <p>No playlists yet. Create one or save videos from any watch page!</p>
         </div>
       ` : ''}
@@ -52,15 +54,20 @@ export function renderUserPlaylists(app) {
   `;
 
   app.querySelector('#import-yt-btn').addEventListener('click', async () => {
-    const input = prompt('Enter YouTube playlist URL or ID (e.g. PL...):');
-    if (!input || !input.trim()) return;
-    let listId = input.trim();
+    const input = await promptDialog({
+      title: 'Import YouTube playlist',
+      label: 'Playlist URL or ID',
+      placeholder: 'https://www.youtube.com/playlist?list=PL...',
+      confirmText: 'Import',
+    });
+    if (!input) return;
+    let listId = input;
     const match = listId.match(/[?&]list=([a-zA-Z0-9_-]+)/);
     if (match) listId = match[1];
 
     const btn = app.querySelector('#import-yt-btn');
     btn.disabled = true;
-    btn.textContent = 'Importing...';
+    btn.innerHTML = `${icon('download', 16)}<span>Importing...</span>`;
 
     try {
       const data = await getPlaylist(listId);
@@ -69,25 +76,37 @@ export function renderUserPlaylists(app) {
       renderUserPlaylists(app);
       window.location.hash = `#/playlist?list=${newId}`;
     } catch (e) {
-      alert('Failed to import YouTube playlist: ' + e.message);
+      await alertDialog({ title: 'Import failed', message: e.message });
       renderUserPlaylists(app);
     }
   });
 
-  app.querySelector('#create-pl-btn').addEventListener('click', () => {
-    const name = prompt('Enter a name for the new playlist:');
-    if (name && name.trim()) {
-      createPlaylist(name.trim());
+  app.querySelector('#create-pl-btn').addEventListener('click', async () => {
+    const name = await promptDialog({
+      title: 'New playlist',
+      label: 'Name',
+      placeholder: 'My playlist',
+      confirmText: 'Create',
+    });
+    if (name) {
+      createPlaylist(name);
       renderUserPlaylists(app);
     }
   });
 
   app.querySelectorAll('.delete-pl-btn').forEach(btn => {
-    btn.addEventListener('click', (e) => {
+    btn.addEventListener('click', async (e) => {
       e.preventDefault();
       e.stopPropagation();
       const id = btn.dataset.id;
-      if (confirm('Delete this playlist?')) {
+      const pl = playlists.find(p => p.id === id);
+      const ok = await confirmDialog({
+        title: 'Delete playlist',
+        message: `"${pl?.name || 'This playlist'}" will be deleted. This can't be undone.`,
+        confirmText: 'Delete',
+        danger: true,
+      });
+      if (ok) {
         deletePlaylist(id);
         renderUserPlaylists(app);
       }
@@ -98,25 +117,26 @@ export function renderUserPlaylists(app) {
 function renderPlaylistCard(p) {
   const firstVideo = p.videos?.[0];
   const thumb = firstVideo?.thumbnailUrl || '';
+  const count = p.videos?.length || 0;
   return `
     <div class="video-card">
       <a href="#/playlist?list=${p.id}" class="video-card-link">
-        <div class="video-card-thumb" style="position:relative;">
-          ${thumb ? `<img src="${proxyImageUrl(thumb)}" alt="" loading="lazy">` : `<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-muted);background:var(--bg-tertiary);"><svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg></div>`}
-          <span class="video-card-duration" style="display:flex;align-items:center;gap:4px;">
-            ${p.videos?.length || 0} videos
+        <div class="video-card-thumb">
+          ${thumb
+            ? `<img src="${proxyImageUrl(thumb)}" alt="" loading="lazy">`
+            : `<div class="thumb-placeholder">${icon('playlists', 32)}</div>`}
+          <span class="video-card-duration video-card-badge">
+            ${icon('play', 10)}${count} ${count === 1 ? 'video' : 'videos'}
           </span>
         </div>
-        <div class="video-card-info" style="display:flex; justify-content:space-between; align-items:center;">
-          <div style="flex:1; min-width:0;">
-            <div class="video-card-title">${escapeHtml(p.name)}</div>
-            <div class="video-card-meta">Local Playlist</div>
-          </div>
-          <button class="delete-pl-btn" data-id="${p.id}" title="Delete playlist" style="background:none;border:none;color:var(--text-muted);padding:4px;cursor:pointer;">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-          </button>
+        <div class="video-card-info">
+          <div class="video-card-title">${escapeHtml(p.name)}</div>
+          <div class="video-card-meta">Local Playlist</div>
         </div>
       </a>
+      <button type="button" class="video-menu-btn delete-pl-btn" data-id="${p.id}" title="Delete playlist" aria-label="Delete playlist">
+        ${icon('trash', 16)}
+      </button>
     </div>
   `;
 }

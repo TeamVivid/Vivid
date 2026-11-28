@@ -33,6 +33,7 @@ import streamRoutes from './routes/stream.js';
 import proxyRoutes from './routes/proxy.js';
 import livechatRouter from './routes/livechat.js';
 import playlistRouter from './routes/playlists.js';
+import liteRouter from './legacy/pages.js';
 import fullvideoRoutes from './routes/fullvideo.js';
 import authRoutes from './routes/auth.js';
 import { version, status, checkForUpdates } from './version.js';
@@ -91,7 +92,16 @@ app.get('/api/v1', (req, res) => {
   });
 });
 
+app.use(liteRouter);
+app.use('/legacy/swf', express.static(join(__dirname, 'legacy', 'swf')));
+app.use('/legacy', express.static(join(__dirname, 'legacy', 'static')));
+
 const distPath = join(__dirname, '..', 'dist');
+app.get(['/sw.js', '/manifest.webmanifest'], (req, res, next) => {
+  res.setHeader('Cache-Control', 'no-cache');
+  if (req.path === '/sw.js') res.setHeader('Service-Worker-Allowed', '/');
+  next();
+});
 app.use(express.static(distPath));
 app.use((req, res) => {
   if (!['GET', 'HEAD'].includes(req.method) || req.path.startsWith('/api/') || (req.path.includes('.') && !req.path.startsWith('/@'))) {

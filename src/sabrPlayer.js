@@ -32,6 +32,8 @@ const UMP_SABR_CONTEXT_SENDING_POLICY = 59;
 const AHEAD_MS = 30000;
 const BEHIND_MS = 30000;
 const enc = new TextEncoder();
+import { SEGMENT_RETRIES, isValidFmp4Segment, isMp4Mime, corruptError } from './segmentCheck.js';
+
 const dec = new TextDecoder();
 
 const CPN_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
@@ -258,6 +260,7 @@ export class SabrMediaSourcePlayer {
     this.lastPos = 0;
     this.guardPos = 0;
     this.guardUntil = 0;
+    this.segmentRetries = new Map();
   }
 
   async renewPoToken() {
@@ -304,6 +307,7 @@ export class SabrMediaSourcePlayer {
         this.setDuration();
         this.pump(this.tracks[fmt.itag]);
       });
+      sb.addEventListener('error', () => this.fail(corruptError('SourceBuffer decode error')));
     }
 
     let initAttempts = 0;
@@ -564,6 +568,11 @@ export class SabrMediaSourcePlayer {
           if (!result.newSegments) continue;
         }
 
+        if (result.corrupt && !result.newSegments) {
+          await new Promise(r => setTimeout(r, 300 * Math.min(result.corrupt, 3)));
+          continue;
+        }
+
         if (!result.sawMedia && !result.newSegments) {
           if (result.backoffMs > 0) {
             await new Promise(r => setTimeout(r, result.backoffMs));
@@ -579,14 +588,14 @@ export class SabrMediaSourcePlayer {
       }
     } catch (e) {
       console.warn('[SABR]', e.message);
-      if (++this.failures >= 4) this.fail(e);
+      if (e.fatal || ++this.failures >= 4) this.fail(e);
     } finally {
       this.busy = false;
     }
   }
 
   async processResponse(body) {
-    const res = { newSegments: 0, redirect: null, reload: false, error: null, protection: 0, backoffMs: 0, sawMedia: false };
+    const res = { corrupt: 0, newSegments: 0, redirect: null, reload: false, error: null, protection: 0, backoffMs: 0, sawMedia: false };
     if (dec.decode(body.subarray(0, 4)) === 'http') {
       res.redirect = dec.decode(body).trim();
       return res;
@@ -681,6 +690,18 @@ export class SabrMediaSourcePlayer {
           t.queue.push(data);
         }
       } else {
+        const sizeOk = !h.len || data.length === h.len || h.comp === 1;
+        const shapeOk = !isMp4Mime(t.fmt?.mimeType) || isValidFmp4Segment(data);
+        if (!sizeOk || !shapeOk) {
+          const key = `${t.kind}:${h.num}`;
+          const n = (this.segmentRetries.get(key) || 0) + 1;
+          this.segmentRetries.set(key, n);
+          console.warn(`[SABR] corrupt segment ${h.num} (${h.start}ms), retry ${n}/${SEGMENT_RETRIES}`);
+          if (n > SEGMENT_RETRIES) throw Object.assign(new Error(`Segment ${h.num} still corrupt after ${SEGMENT_RETRIES} retries`), { fatal: true });
+          res.corrupt++;
+          continue;
+        }
+        this.segmentRetries.delete(`${t.kind}:${h.num}`);
         if (t.roundHeaders) t.roundHeaders.push(h);
         if (this.isBuffered(t, h.start, h.start + h.dur)) {
           console.log(`[SABR] skipping already buffered segment ${h.num} (${h.start}ms)`);

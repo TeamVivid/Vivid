@@ -16,6 +16,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
+
 export function getAttributedText(obj) {
   let text = obj?.content || '';
   const runs = [...(obj?.commandRuns || [])].sort((a, b) => b.startIndex - a.startIndex);

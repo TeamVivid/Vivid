@@ -20,6 +20,7 @@ import { getTrending, getChannel, proxyImageUrl } from '../api.js';
 import { escapeHtml } from '../router.js';
 import { getSettings } from '../settings.js';
 import { videoMenuButton } from '../videoMenu.js';
+import { formatViews, formatPublished } from '../format.js';
 
 export async function renderHome(app) {
   const subsIds = JSON.parse(localStorage.getItem('vivid_subs') || '[]');
@@ -27,7 +28,7 @@ export async function renderHome(app) {
   document.title = showSubs ? 'Subscriptions - Vivid' : 'Trending - Vivid';
   const settings = getSettings();
   const isListLayout = settings.layoutStyle === 'list';
-  const subsBtn = `<button id="toggle-subs" class="search-chip${showSubs ? ' active' : ''}" style="cursor:pointer;" ${subsIds.length === 0 ? 'disabled' : ''}>${showSubs ? 'Show Trending' : 'Show Subscriptions'}</button>`;
+  const subsBtn = `<button id="toggle-subs" class="search-chip${showSubs ? ' active' : ''}" ${subsIds.length === 0 ? 'disabled' : ''}>${showSubs ? 'Show Trending' : 'Show Subscriptions'}</button>`;
   const toggleSubs = () => {
     localStorage.setItem('vivid_subs_toggle', showSubs ? 'false' : 'true');
     renderHome(app);
@@ -36,7 +37,7 @@ export async function renderHome(app) {
   if (settings.disablePopularHome && !showSubs) {
     document.title = 'Vivid';
     app.innerHTML = `
-      <div style="display:flex; justify-content:flex-end; align-items:center; margin-bottom:1rem;">
+      <div class="page-header page-header-end">
         ${subsBtn}
       </div>
       <div id="home-grid"></div>
@@ -47,12 +48,12 @@ export async function renderHome(app) {
   }
 
   app.innerHTML = `
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
-      <h1 class="page-title" style="margin:0;">${showSubs ? 'Subscriptions' : 'Trending'}</h1>
+    <div class="page-header">
+      <h1 class="page-title">${showSubs ? 'Subscriptions' : 'Trending'}</h1>
       ${subsBtn}
     </div>
     <div class="${isListLayout ? 'video-list' : 'video-grid'}" id="home-grid">
-      <div class="loading" style="grid-column:1/-1;"><div class="spinner"></div></div>
+      <div class="loading grid-span"><div class="spinner"></div></div>
     </div>
   `;
 
@@ -76,7 +77,7 @@ export async function renderHome(app) {
       }
       
       grid.innerHTML = allVideos.map(v => videoCard(v, isListLayout)).join('');
-      if (allVideos.length === 0) grid.innerHTML = '<p style="color:var(--text-muted);text-align:center;grid-column:1/-1;">No videos from subscriptions found</p>';
+      if (allVideos.length === 0) grid.innerHTML = '<p class="empty-note grid-span">No videos from subscriptions found</p>';
     } catch (e) {
       grid.innerHTML = `<div class="error-msg">${escapeHtml(e.message)}</div>`;
     }
@@ -89,7 +90,7 @@ export async function renderHome(app) {
       }
       const videos = data.videos || [];
       grid.innerHTML = videos.map(v => videoCard(v, isListLayout)).join('');
-      if (videos.length === 0) grid.innerHTML = '<p style="color:var(--text-muted);text-align:center;grid-column:1/-1;">No trending videos found</p>';
+      if (videos.length === 0) grid.innerHTML = '<p class="empty-note grid-span">No trending videos found</p>';
     } catch (e) {
       grid.innerHTML = `<div class="error-msg">${escapeHtml(e.message)}</div>`;
     }
@@ -122,17 +123,17 @@ export function videoCard(v, isList = false) {
 
   if (isList) {
     return `
-      <div class="video-list-entry" style="position:relative;">
-        <div class="video-list-item" onclick="if (!event.target.closest('a')) location.hash = '#${href}';" style="cursor:pointer;">
+      <div class="video-list-entry">
+        <div class="video-list-item" onclick="if (!event.target.closest('a')) location.hash = '#${href}';">
           <a href="#${href}" class="video-list-thumb" tabindex="-1">
             <img src="${proxyImageUrl(thumb)}" alt="" loading="lazy">
             ${v.duration ? `<span class="video-card-duration">${escapeHtml(v.duration)}</span>` : ''}
           </a>
           <div class="video-list-info">
-            <a href="#${href}" class="video-list-title" style="display:block;text-decoration:none;">${escapeHtml(v.title || '')}</a>
+            <a href="#${href}" class="video-list-title">${escapeHtml(v.title || '')}</a>
             <div class="video-list-meta">
               ${authorHtml}
-              <span class="video-card-stats">${[v.views, v.publishDate].filter(Boolean).map(escapeHtml).join(' • ')}</span>
+              <span class="video-card-stats">${[formatViews(v.views), formatPublished(v.publishDate)].filter(Boolean).map(escapeHtml).join(' • ')}</span>
             </div>
           </div>
         </div>
@@ -142,17 +143,17 @@ export function videoCard(v, isList = false) {
   }
 
   return `
-    <div class="video-card" style="position:relative;">
-      <div class="video-card-link" onclick="if (!event.target.closest('a')) location.hash = '#${href}';" style="cursor:pointer;">
-        <a href="#${href}" class="video-card-thumb" style="display:block;" tabindex="-1">
+    <div class="video-card">
+      <div class="video-card-link" onclick="if (!event.target.closest('a')) location.hash = '#${href}';">
+        <a href="#${href}" class="video-card-thumb" tabindex="-1">
           <img src="${proxyImageUrl(thumb)}" alt="" loading="lazy">
           ${v.duration ? `<span class="video-card-duration">${escapeHtml(v.duration)}</span>` : ''}
         </a>
         <div class="video-card-info">
-          <a href="#${href}" class="video-card-title" style="display:block;text-decoration:none;">${escapeHtml(v.title || '')}</a>
+          <a href="#${href}" class="video-card-title">${escapeHtml(v.title || '')}</a>
           <div class="video-card-meta">
             ${authorHtml}
-            <span class="video-card-stats">${[v.views, v.publishDate].filter(Boolean).map(escapeHtml).join(' • ')}</span>
+            <span class="video-card-stats">${[formatViews(v.views), formatPublished(v.publishDate)].filter(Boolean).map(escapeHtml).join(' • ')}</span>
           </div>
         </div>
       </div>

@@ -20,6 +20,7 @@ import { searchVideos, proxyImageUrl } from '../api.js';
 import { escapeHtml, navigate } from '../router.js';
 import { getSettings } from '../settings.js';
 import { videoCard, verifiedBadge } from './home.js';
+import { icon } from '../icons.js';
 
 export async function renderSearch(app, params) {
   const query = params.search_query || params.q || '';
@@ -54,12 +55,12 @@ export async function renderSearch(app, params) {
   Search: "${escapeHtml(query)}"
   <span class="page-subtitle">${data.estimatedResults ? ` ${escapeHtml(data.estimatedResults)} results` : ''}</span>
   </h1>
-  <div class="search-chips">${renderChips(query, filters, showShorts)}<button id="toggle-filters-btn" class="search-chip" style="cursor:pointer;flex-shrink:0;">Toggle Filters</button></div>
+  <div class="search-chips">${renderChips(query, filters, showShorts)}<button id="toggle-filters-btn" class="search-chip no-shrink">Toggle Filters</button></div>
   <div id="filters-container" style="display:none;">
   ${renderFilters(query, filters)}
   </div>
   <div id="results-container">
-  ${results.length === 0 ? '<p style="color:var(--text-muted);padding:2rem;text-align:center">No results found</p>' : ''}
+  ${results.length === 0 ? '<p class="empty-note">No results found</p>' : ''}
   <div class="${isListLayout ? 'video-list' : 'video-grid'}" id="results-list">
   ${results.map(r => renderResult(r, isListLayout)).join('')}
   </div>
@@ -239,14 +240,14 @@ function renderPlaylistResult(pl, isList = true) {
 
   if (!isList) {
     return `
-    <div class="video-card" style="position:relative;">
-    <div class="video-card-link" onclick="if (!event.target.closest('a')) location.hash = '#${href}';" style="cursor:pointer;">
-    <a href="#${href}" class="video-card-thumb" style="display:block;" tabindex="-1">
+    <div class="video-card">
+    <div class="video-card-link" onclick="if (!event.target.closest('a')) location.hash = '#${href}';">
+    <a href="#${href}" class="video-card-thumb" tabindex="-1">
     <img src="${proxyImageUrl(thumb)}" alt="" loading="lazy">
-    <span class="video-card-duration">▶ ${escapeHtml(pl.videoCount || '')}</span>
+    <span class="video-card-duration video-card-badge">${icon('play', 10)}${escapeHtml(pl.videoCount || '')}</span>
     </a>
     <div class="video-card-info">
-    <a href="#${href}" class="video-card-title" style="display:block;text-decoration:none;">${escapeHtml(pl.title || '')}</a>
+    <a href="#${href}" class="video-card-title">${escapeHtml(pl.title || '')}</a>
     <div class="video-card-meta">
     ${authorHtml}
     <span class="video-card-stats">Playlist</span>
@@ -257,14 +258,14 @@ function renderPlaylistResult(pl, isList = true) {
     `;
   }
   return `
-  <div class="video-list-entry" style="position:relative;">
-  <div class="video-list-item" onclick="if (!event.target.closest('a')) location.hash = '#${href}';" style="cursor:pointer;">
+  <div class="video-list-entry">
+  <div class="video-list-item" onclick="if (!event.target.closest('a')) location.hash = '#${href}';">
   <a href="#${href}" class="video-list-thumb" tabindex="-1">
   <img src="${proxyImageUrl(thumb)}" alt="" loading="lazy">
-  <span class="video-card-duration">▶ ${escapeHtml(pl.videoCount || '')}</span>
+  <span class="video-card-duration video-card-badge">${icon('play', 10)}${escapeHtml(pl.videoCount || '')}</span>
   </a>
   <div class="video-list-info">
-  <a href="#${href}" class="video-list-title" style="display:block;text-decoration:none;">${escapeHtml(pl.title || '')}</a>
+  <a href="#${href}" class="video-list-title">${escapeHtml(pl.title || '')}</a>
   <div class="video-list-meta">
   ${authorHtml}
   <span class="video-card-stats">Playlist</span>
