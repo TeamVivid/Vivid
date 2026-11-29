@@ -42,7 +42,7 @@ function setupMobileChrome() {
     if (open) input.focus();
     else input.blur();
   };
-  const mq = window.matchMedia('(max-width: 760px)');
+  const mq = window.matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 500px)');
   const sync = () => {
     openBtn.hidden = !mq.matches || header.classList.contains('search-open');
     closeBtn.hidden = !mq.matches || !header.classList.contains('search-open');
