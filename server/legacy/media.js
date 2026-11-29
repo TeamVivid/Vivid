@@ -28,6 +28,7 @@ const cache = new Map();
 const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg';
 const WII_HEIGHT = Number(process.env.VIVID_WII_HEIGHT) || 140;
 const MAX_JOBS = Number(process.env.VIVID_WII_MAX_JOBS) || 3;
+const MAX_SIZED_BYTES = 1024 * 1024 * 1024;
 let jobs = 0;
 
 export async function getItag18Info(extractor, id) {
@@ -37,7 +38,7 @@ export async function getItag18Info(extractor, id) {
   const list = (s && s.combinedStreams) || [];
   const f = list.find((x) => Number(x.itag) === 18) || list[0];
   if (!f || !f.url) throw new Error((s && s.error) || 'No combined (itag 18) stream available');
-  let duration = Number(s.duration) || 0;
+  let duration = (Number(s.duration) || 0) / 1000;
   if (!duration && f.approxDurationMs) duration = Number(f.approxDurationMs) / 1000;
   const info = { url: f.url, duration, exp: Date.now() + 10 * 60 * 1000 };
   cache.set(id, info);
@@ -77,14 +78,15 @@ async function transcode(req, res, id, preset) {
     '-c:v', 'flv1', '-b:v', preset.v, '-g', '30',
     '-c:a', 'libmp3lame', '-b:a', preset.ab, '-ar', preset.ar, '-ac', preset.ac,
   ];
-  if (preset.sized && duration > 0) {
-    const vb = parseInt(preset.v, 10) * 1000;
-    const ab = parseInt(preset.ab, 10) * 1000;
+  const vb = parseInt(preset.v, 10) * 1000;
+  const ab = parseInt(preset.ab, 10) * 1000;
+  const sizedBound = preset.sized && duration > 0 ? sizeBound(duration, vb, ab) : 0;
+  if (sizedBound > 0 && sizedBound <= MAX_SIZED_BYTES) {
     jobs++;
     let released = false;
     const release = () => { if (!released) { released = true; jobs--; } };
     return streamFlv(res, {
-      ffmpeg: FFMPEG, input, duration, bound: sizeBound(duration, vb, ab), onDone: release,
+      ffmpeg: FFMPEG, input, duration, bound: sizedBound, onDone: release,
       args: [...enc, '-minrate', preset.v, '-maxrate', preset.v, '-bufsize', String(Math.round(vb * 1.0))],
     });
   }
