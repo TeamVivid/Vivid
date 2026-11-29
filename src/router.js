@@ -42,6 +42,8 @@ export async function handleRoute() {
     currentCleanup = null;
   }
 
+  document.body.classList.toggle('route-watch', /^\/watch(?:[/?#]|$)/.test(hash));
+
   const restored = restoreHook?.(hash);
   if (restored) {
     document.body.classList.remove('embed-mode');
@@ -55,7 +57,6 @@ export async function handleRoute() {
   app.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
   document.getElementById('app').replaceChildren(app);
   document.body.classList.toggle('embed-mode', hash.startsWith('/embed/'));
-  document.body.classList.toggle('route-watch', hash.startsWith('/watch'));
 
   const [pattern] = Object.keys(routes).filter(p => matchRoute(p, hash) !== null);
   const handler = routes[pattern] || routes['/'];
