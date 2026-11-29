@@ -2879,7 +2879,7 @@ a.watch-attribute:hover .watch-attribute-info > div:first-child { color: var(--a
 .sb-card .segmented button { flex: 1; padding: 0.3rem 0.5rem; }
 .sb-disabled .sb-tools, .sb-disabled .sb-legend, .sb-disabled .sb-grid { opacity: 0.45; pointer-events: none; }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   .settings-layout { flex-direction: column; }
   .settings-nav { width: auto; flex-direction: row; overflow-x: auto; padding: 0.5rem; border-bottom: 1px solid var(--border); scrollbar-width: none; }
   .settings-content { padding: 1rem 0.75rem 3rem; }
@@ -3036,7 +3036,7 @@ a.watch-attribute:hover .watch-attribute-info > div:first-child { color: var(--a
 @keyframes sheet-up { from { transform: translateY(100%); } to { transform: none; } }
 @keyframes page-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   :root {
     --appbar-h: 52px;
     --tabbar-h: 58px;
@@ -3240,7 +3240,7 @@ html.pwa body { overscroll-behavior: none; }
 
 .mini-player { display: none; }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   .comments-section.collapsible > h3 {
     display: flex; align-items: center; justify-content: space-between;
     margin: 0.5rem 0; padding: 0.8rem 0.9rem; min-height: 48px;
@@ -3309,7 +3309,7 @@ html.pwa body { overscroll-behavior: none; }
 .vjs-settings-menu { z-index: 30; pointer-events: auto; }
 
 .vjs-center-toggle { display: none; }
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   body.route-watch #header .header-nav { display: none !important; }
   body.route-watch { padding-bottom: var(--safe-bottom); }
   .watch-title { position: relative; padding-right: 1.6rem; cursor: pointer; -webkit-tap-highlight-color: transparent; }
@@ -3343,7 +3343,7 @@ html.pwa body { overscroll-behavior: none; }
 
 .vjs-center-wrap { display: none; }
 .watch-player-wrapper .video-js .vjs-big-play-button { top: 50%; left: 50%; right: auto; bottom: auto; }
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   .watch-player-wrapper .video-js .vjs-play-control { display: none !important; }
   .vjs-center-wrap {
     display: flex; align-items: center; justify-content: center;
@@ -3368,7 +3368,7 @@ html.pwa body { overscroll-behavior: none; }
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   .vjs-center-wrap .vjs-center-toggle { position: relative !important; display: block !important; padding: 0 !important; }
   .vjs-center-wrap .vjs-center-toggle svg {
     position: absolute; top: 50%; left: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px;
