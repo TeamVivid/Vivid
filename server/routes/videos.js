@@ -17,6 +17,7 @@
  */
 
 import { Router } from 'express';
+import { detailIncomplete } from '../../extractor/video.js';
 const router = Router();
 
 const videoCache = new Map();
@@ -40,20 +41,21 @@ router.get('/:id', async (req, res) => {
       return res.json(data);
     }
 
-    const promise = req.extractor.getVideoDetail(id, list || null)
-      .then(result => {
-        if (result && !result.error) {
-          videoCache.set(cacheKey, { data: result, expiresAt: Date.now() + (result.isLivestream ? 60 * 1000 : 600 * 1000) });
-          if (videoCache.size > 200) {
-            const oldest = videoCache.keys().next().value;
-            videoCache.delete(oldest);
-          }
+    const promise = req.extractor.getVideoDetailChecked(id, list || null)
+    .then(result => {
+      if (result && !result.error) {
+        const ttl = detailIncomplete(result) ? 30 * 1000 : (result.isLivestream ? 60 * 1000 : 600 * 1000);
+        videoCache.set(cacheKey, { data: result, expiresAt: Date.now() + ttl });
+        if (videoCache.size > 200) {
+          const oldest = videoCache.keys().next().value;
+          videoCache.delete(oldest);
         }
-        return result;
-      })
-      .finally(() => {
-        inFlightVideos.delete(cacheKey);
-      });
+      }
+      return result;
+    })
+    .finally(() => {
+      inFlightVideos.delete(cacheKey);
+    });
 
     inFlightVideos.set(cacheKey, promise);
     const result = await promise;

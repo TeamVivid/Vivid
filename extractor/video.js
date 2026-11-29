@@ -19,11 +19,11 @@
 import { getTextFromObject, getAttributedText, parseSuccinctVideo, parseSuccinctPlaylist, getThumbnailUrlExact,
   getThumbnailUrlClosest, getVideoThumbnailUrl, getVideoIdByUrl, getPlaylistIdByUrl,
   convertUrlToMobile, hasVerifiedBadge, parseQueryParams, getVideoIdFromThumbnailUrl, formatCount, formatWithCommas } from './utils.js';
-import fetch from 'node-fetch';
-import https from 'node:https';
-import { parseStoryboards } from './storyboards.js';
-import { parseHeatmap } from './heatmap.js';
-import { WEB } from './constants.js';
+  import fetch from 'node-fetch';
+  import https from 'node:https';
+  import { parseStoryboards } from './storyboards.js';
+  import { parseHeatmap } from './heatmap.js';
+  import { WEB } from './constants.js';
 
   function findKey(node, key) {
     if (!node || typeof node !== 'object') return null;
@@ -143,7 +143,7 @@ import { WEB } from './constants.js';
         const views = metaRows[1]?.metadataParts?.[0]?.accessibilityLabel || (rawViews ? `${rawViews} views` : '');
         const publishDate = metaRows[1]?.metadataParts?.[1]?.accessibilityLabel || metaRows[1]?.metadataParts?.[1]?.text?.content || '';
         const badges = (lm.contentImage?.thumbnailViewModel?.overlays || [])
-          .flatMap(o => o.thumbnailBottomOverlayViewModel?.badges || []);
+        .flatMap(o => o.thumbnailBottomOverlayViewModel?.badges || []);
         const duration = badges.map(b => b.thumbnailBadgeViewModel?.text).find(Boolean) || '';
         const sources = lm.contentImage?.thumbnailViewModel?.image?.sources || [];
         const thumb = sources[sources.length - 1]?.url || getVideoThumbnailUrl(videoId);
@@ -186,7 +186,7 @@ import { WEB } from './constants.js';
     const body = findKey(data, 'structuredDescriptionContentRenderer');
     const linkOf = (endpoint) => {
       const url = endpoint?.commandMetadata?.webCommandMetadata?.url
-        || (endpoint?.watchEndpoint?.videoId ? `/watch?v=${endpoint.watchEndpoint.videoId}` : '');
+      || (endpoint?.watchEndpoint?.videoId ? `/watch?v=${endpoint.watchEndpoint.videoId}` : '');
       return /^\/(watch|channel|@|playlist)/.test(url) ? url : '';
     };
     const lastUrl = (sources) => sources?.length ? sources[sources.length - 1].url : '';
@@ -195,7 +195,7 @@ import { WEB } from './constants.js';
       subtitle: v.subtitle || '',
       secondarySubtitle: v.secondarySubtitle?.content || '',
       imageUrl: lastUrl(v.image?.sources),
-      url: linkOf(v.onTap?.innertubeCommand),
+                                  url: linkOf(v.onTap?.innertubeCommand),
     });
     const sections = [];
     for (const item of body?.items || []) {
@@ -219,10 +219,10 @@ import { WEB } from './constants.js';
           const video = l.videoLockup?.compactVideoRenderer;
           return {
             title: song || getTextFromObject(video?.title),
-            subtitle: artist || '',
-            secondarySubtitle: album || '',
-            imageUrl: lastUrl(video?.thumbnail?.thumbnails),
-            url: video?.videoId ? `/watch?v=${video.videoId}` : '',
+                                                                                                           subtitle: artist || '',
+                                                                                                           secondarySubtitle: album || '',
+                                                                                                           imageUrl: lastUrl(video?.thumbnail?.thumbnails),
+                                                                                                           url: video?.videoId ? `/watch?v=${video.videoId}` : '',
           };
         }).filter(i => i.title);
         if (items.length) {
@@ -278,8 +278,8 @@ import { WEB } from './constants.js';
         client.next(videoId, playlistId),
         client._post(`${WEB.apiUrl}next?prettyPrint=false`, {
           context: client._makeContext(WEB),
-          videoId,
-          ...(playlistId ? { playlistId } : {})
+                     videoId,
+                     ...(playlistId ? { playlistId } : {})
         }, WEB).catch(() => null),
         client.mwebBasePlayer(videoId).catch(() => null)
       ];
@@ -389,167 +389,167 @@ import { WEB } from './constants.js';
         || !!findKey(webNextData, 'isLive')
         || !!findKey(nextData, 'isLive')) {
         result.isLivestream = true;
-      }
+        }
 
-      for (const panel of nextData.engagementPanels || []) {
-        const panelContent = panel?.engagementPanelSectionListRenderer?.content;
+        for (const panel of nextData.engagementPanels || []) {
+          const panelContent = panel?.engagementPanelSectionListRenderer?.content;
 
-        if (panelContent?.structuredDescriptionContentRenderer) {
-          for (const item of panelContent.structuredDescriptionContentRenderer.items || []) {
-            if (item.expandableVideoDescriptionBodyRenderer) {
-              const evdbr = item.expandableVideoDescriptionBodyRenderer;
-              if (evdbr.attributedDescriptionBodyText?.content) {
-                result.description = getAttributedText(evdbr.attributedDescriptionBodyText);
-              } else if (evdbr.descriptionBodyText) {
-                result.description = getTextFromObject(evdbr.descriptionBodyText, true);
+          if (panelContent?.structuredDescriptionContentRenderer) {
+            for (const item of panelContent.structuredDescriptionContentRenderer.items || []) {
+              if (item.expandableVideoDescriptionBodyRenderer) {
+                const evdbr = item.expandableVideoDescriptionBodyRenderer;
+                if (evdbr.attributedDescriptionBodyText?.content) {
+                  result.description = getAttributedText(evdbr.attributedDescriptionBodyText);
+                } else if (evdbr.descriptionBodyText) {
+                  result.description = getTextFromObject(evdbr.descriptionBodyText, true);
+                }
+              }
+              if (item.videoDescriptionHeaderRenderer) {
+                if (!result.title) result.title = getTextFromObject(item.videoDescriptionHeaderRenderer.title);
+                result.publishDate = getTextFromObject(item.videoDescriptionHeaderRenderer.publishDate);
+                result.views = getTextFromObject(item.videoDescriptionHeaderRenderer.views);
               }
             }
-            if (item.videoDescriptionHeaderRenderer) {
-              if (!result.title) result.title = getTextFromObject(item.videoDescriptionHeaderRenderer.title);
-              result.publishDate = getTextFromObject(item.videoDescriptionHeaderRenderer.publishDate);
-              result.views = getTextFromObject(item.videoDescriptionHeaderRenderer.views);
-            }
           }
-        }
-        const slContent = panelContent?.sectionListRenderer;
-        if (slContent) {
-          for (const cont of slContent.continuations || []) {
-            if (cont.reloadContinuationData) {
-              result.comments.continuationToken = cont.reloadContinuationData.continuation;
-              result.comments.type = 0;
-              result.comments.disabled = false;
+          const slContent = panelContent?.sectionListRenderer;
+          if (slContent) {
+            for (const cont of slContent.continuations || []) {
+              if (cont.reloadContinuationData) {
+                result.comments.continuationToken = cont.reloadContinuationData.continuation;
+                result.comments.type = 0;
+                result.comments.disabled = false;
+              }
             }
-          }
-          for (const item of slContent.contents || []) {
-            if (item?.itemSectionRenderer?.contents) {
-              for (const k of item.itemSectionRenderer.contents) {
-                if (k.continuationItemRenderer) {
-                  result.comments.continuationToken =
-                  k.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token || '';
-                  result.comments.type = 1;
-                  result.comments.disabled = false;
+            for (const item of slContent.contents || []) {
+              if (item?.itemSectionRenderer?.contents) {
+                for (const k of item.itemSectionRenderer.contents) {
+                  if (k.continuationItemRenderer) {
+                    result.comments.continuationToken =
+                    k.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token || '';
+                    result.comments.type = 1;
+                    result.comments.disabled = false;
+                  }
                 }
               }
             }
           }
         }
-      }
 
-      const micro = playerData?.microformat?.playerMicroformatRenderer || findKey(nextData, 'playerMicroformatRenderer') || findKey(webNextData, 'playerMicroformatRenderer');
-      const metaRows = (findKey(webNextData, 'metadataRowContainerRenderer') || findKey(nextData, 'metadataRowContainerRenderer'))?.rows || [];
-      const metaRow = (re) => {
-        const row = metaRows.map(r => r.metadataRowRenderer).find(r => re.test(getTextFromObject(r?.title)));
-        return row ? getTextFromObject(row.contents?.[0]) : '';
-      };
-      result.category = micro?.category || metaRow(/categor/i);
-      result.license = metaRow(/licen[cs]e/i) || 'Standard YouTube License';
-      result.visibility = (playerData?.videoDetails || findKey(nextData, 'videoDetails'))?.isPrivate ? 'Private' : micro?.isUnlisted ? 'Unlisted' : 'Public';
+        const micro = playerData?.microformat?.playerMicroformatRenderer || findKey(nextData, 'playerMicroformatRenderer') || findKey(webNextData, 'playerMicroformatRenderer');
+        const metaRows = (findKey(webNextData, 'metadataRowContainerRenderer') || findKey(nextData, 'metadataRowContainerRenderer'))?.rows || [];
+        const metaRow = (re) => {
+          const row = metaRows.map(r => r.metadataRowRenderer).find(r => re.test(getTextFromObject(r?.title)));
+          return row ? getTextFromObject(row.contents?.[0]) : '';
+        };
+        result.category = micro?.category || metaRow(/categor/i);
+        result.license = metaRow(/licen[cs]e/i) || 'Standard YouTube License';
+        result.visibility = (playerData?.videoDetails || findKey(nextData, 'videoDetails'))?.isPrivate ? 'Private' : micro?.isUnlisted ? 'Unlisted' : 'Public';
 
-      const chat = findKey(webNextData, 'liveChatRenderer') || findKey(nextData, 'liveChatRenderer');
-      const chatToken = chat?.continuations?.[0]?.reloadContinuationData?.continuation
+        const chat = findKey(webNextData, 'liveChatRenderer') || findKey(nextData, 'liveChatRenderer');
+        const chatToken = chat?.continuations?.[0]?.reloadContinuationData?.continuation
         || chat?.continuations?.[0]?.invalidationContinuationData?.continuation
         || chat?.continuations?.[0]?.timedContinuationData?.continuation
         || chat?.continuations?.[0]?.liveChatReplayContinuationData?.continuation
         || '';
-      if (chatToken) {
-        const modes = chat.header?.liveChatHeaderRenderer?.viewSelector?.sortFilterSubMenuRenderer?.subMenuItems || [];
-        result.liveChat = {
-          token: chatToken,
-          isReplay: !!chat.isReplay,
-          modes: modes
+        if (chatToken) {
+          const modes = chat.header?.liveChatHeaderRenderer?.viewSelector?.sortFilterSubMenuRenderer?.subMenuItems || [];
+          result.liveChat = {
+            token: chatToken,
+            isReplay: !!chat.isReplay,
+            modes: modes
             .map(m => ({
               title: m.title || '',
               continuation: m.continuation?.reloadContinuationData?.continuation
-                || m.continuation?.invalidationContinuationData?.continuation
-                || m.continuation?.timedContinuationData?.continuation
-                || '',
+              || m.continuation?.invalidationContinuationData?.continuation
+              || m.continuation?.timedContinuationData?.continuation
+              || '',
               selected: !!m.selected
             }))
             .filter(m => m.continuation),
-        };
-        if (!chat.isReplay) result.isLivestream = true;
-      }
+          };
+          if (!chat.isReplay) result.isLivestream = true;
+        }
 
-      const playlistObj = watchNext?.playlist?.playlist;
-      if (playlistObj) {
-        result.playlist = {
-          id: playlistObj.playlistId || '',
-          title: playlistObj.title || '',
-          authorName: getTextFromObject(playlistObj.ownerName),
-          totalVideos: playlistObj.totalVideos || 0,
-          selectedIndex: -1,
-          videos: [],
-        };
-        for (const item of playlistObj.contents || []) {
-          if (item.playlistPanelVideoRenderer) {
-            const renderer = item.playlistPanelVideoRenderer;
-            const video = parseSuccinctVideo(renderer);
-            if (video && video.url && result.playlist.id) {
-              video.url += `&list=${result.playlist.id}`;
+        const playlistObj = watchNext?.playlist?.playlist;
+        if (playlistObj) {
+          result.playlist = {
+            id: playlistObj.playlistId || '',
+            title: playlistObj.title || '',
+            authorName: getTextFromObject(playlistObj.ownerName),
+            totalVideos: playlistObj.totalVideos || 0,
+            selectedIndex: -1,
+            videos: [],
+          };
+          for (const item of playlistObj.contents || []) {
+            if (item.playlistPanelVideoRenderer) {
+              const renderer = item.playlistPanelVideoRenderer;
+              const video = parseSuccinctVideo(renderer);
+              if (video && video.url && result.playlist.id) {
+                video.url += `&list=${result.playlist.id}`;
+              }
+              if (renderer.selected) {
+                result.playlist.selectedIndex = result.playlist.videos.length;
+              }
+              result.playlist.videos.push(video);
             }
-            if (renderer.selected) {
-              result.playlist.selectedIndex = result.playlist.videos.length;
-            }
-            result.playlist.videos.push(video);
           }
         }
-      }
 
-      if (plData?.videos?.length && result.playlist?.videos?.length) {
-        const plMap = new Map();
-        for (const pv of plData.videos) {
-          const vid = pv.videoId || pv.id;
-          if (vid) plMap.set(vid, pv);
-        }
-        for (const v of result.playlist.videos) {
-          const vid = v.videoId || v.id;
-          const full = plMap.get(vid);
-          if (full) {
-            if (!v.views && full.views) v.views = full.views;
-            if (!v.publishDate && full.publishDate) v.publishDate = full.publishDate;
-            if (!v.authorId && full.authorId) v.authorId = full.authorId;
-            if (!v.authorUrl && full.authorUrl) v.authorUrl = full.authorUrl;
+        if (plData?.videos?.length && result.playlist?.videos?.length) {
+          const plMap = new Map();
+          for (const pv of plData.videos) {
+            const vid = pv.videoId || pv.id;
+            if (vid) plMap.set(vid, pv);
+          }
+          for (const v of result.playlist.videos) {
+            const vid = v.videoId || v.id;
+            const full = plMap.get(vid);
+            if (full) {
+              if (!v.views && full.views) v.views = full.views;
+              if (!v.publishDate && full.publishDate) v.publishDate = full.publishDate;
+              if (!v.authorId && full.authorId) v.authorId = full.authorId;
+              if (!v.authorUrl && full.authorUrl) v.authorUrl = full.authorUrl;
+            }
           }
         }
-      }
 
-      if (webNextData) {
-        result.descriptionSections = parseDescriptionSections(webNextData);
-        const webOwner = findKey(webNextData, 'videoOwnerRenderer');
-        if (webOwner && hasVerifiedBadge(webOwner.badges)) result.author.verified = true;
-        const webSuggestionsMap = new Map();
-        const webSecResults = webNextData?.contents?.twoColumnWatchNextResults?.secondaryResults?.secondaryResults?.results || [];
-        for (const sec of webSecResults) {
-          for (const item of sec.itemSectionRenderer?.contents || []) {
-            if (item.lockupViewModel && item.lockupViewModel.contentType === 'LOCKUP_CONTENT_TYPE_VIDEO') {
-              const lm = item.lockupViewModel;
-              const vid = lm.contentId || '';
-              if (vid) {
-                const meta = lm.metadata?.lockupMetadataViewModel;
-                const metaRows = meta?.metadata?.contentMetadataViewModel?.metadataRows || [];
-                const rawViews = metaRows[1]?.metadataParts?.[0]?.text?.content || '';
-                const views = metaRows[1]?.metadataParts?.[0]?.accessibilityLabel || (rawViews ? `${rawViews} views` : '');
-                const publishDate = metaRows[1]?.metadataParts?.[1]?.accessibilityLabel || metaRows[1]?.metadataParts?.[1]?.text?.content || '';
-                webSuggestionsMap.set(vid, { views, publishDate });
+        if (webNextData) {
+          result.descriptionSections = parseDescriptionSections(webNextData);
+          const webOwner = findKey(webNextData, 'videoOwnerRenderer');
+          if (webOwner && hasVerifiedBadge(webOwner.badges)) result.author.verified = true;
+          const webSuggestionsMap = new Map();
+          const webSecResults = webNextData?.contents?.twoColumnWatchNextResults?.secondaryResults?.secondaryResults?.results || [];
+          for (const sec of webSecResults) {
+            for (const item of sec.itemSectionRenderer?.contents || []) {
+              if (item.lockupViewModel && item.lockupViewModel.contentType === 'LOCKUP_CONTENT_TYPE_VIDEO') {
+                const lm = item.lockupViewModel;
+                const vid = lm.contentId || '';
+                if (vid) {
+                  const meta = lm.metadata?.lockupMetadataViewModel;
+                  const metaRows = meta?.metadata?.contentMetadataViewModel?.metadataRows || [];
+                  const rawViews = metaRows[1]?.metadataParts?.[0]?.text?.content || '';
+                  const views = metaRows[1]?.metadataParts?.[0]?.accessibilityLabel || (rawViews ? `${rawViews} views` : '');
+                  const publishDate = metaRows[1]?.metadataParts?.[1]?.accessibilityLabel || metaRows[1]?.metadataParts?.[1]?.text?.content || '';
+                  webSuggestionsMap.set(vid, { views, publishDate });
+                }
               }
             }
           }
-        }
-        for (const s of result.suggestions) {
-          const vid = s.videoId || s.id;
-          const webMeta = webSuggestionsMap.get(vid);
-          if (webMeta) {
-            if (!s.views && webMeta.views) s.views = webMeta.views;
-            if (!s.publishDate && webMeta.publishDate) s.publishDate = webMeta.publishDate;
+          for (const s of result.suggestions) {
+            const vid = s.videoId || s.id;
+            const webMeta = webSuggestionsMap.get(vid);
+            if (webMeta) {
+              if (!s.views && webMeta.views) s.views = webMeta.views;
+              if (!s.publishDate && webMeta.publishDate) s.publishDate = webMeta.publishDate;
+            }
           }
         }
-      }
 
-      const itLikes = extractLikesFromNext(nextData);
-      if (itLikes.likes) result.likes = itLikes.likes;
-      if (itLikes.likesExact) result.likesExact = itLikes.likesExact;
+        const itLikes = extractLikesFromNext(nextData);
+        if (itLikes.likes) result.likes = itLikes.likes;
+        if (itLikes.likesExact) result.likesExact = itLikes.likesExact;
 
-      const rydData = await rydPromise;
+        const rydData = await rydPromise;
       result.dislikes = rydData.dislikes;
       result.dislikesExact = rydData.dislikesExact;
       result.rating = rydData.rating;
@@ -594,13 +594,15 @@ import { WEB } from './constants.js';
 
   const DETAIL_MAX_RETRIES = 3;
 
-  function detailIncomplete(r) {
-    const noLikes = (!r.likes || r.likes === '0') && !r.likesExact;
+  export function detailIncomplete(r) {
+    if (!r || r.error) return true;
     const noAuthor = !r.author?.name;
-    return !!r.error || noLikes || noAuthor;
+    const noLikes = (!r.likes || r.likes === '0') && !r.likesExact;
+    const likesExpected = !r.isLivestream && !r.isUpcoming;
+    return noAuthor || (noLikes && likesExpected);
   }
 
-  function detailScore(r) {
+  export function detailScore(r) {
     return (r.error ? 0 : 1) + (r.author?.name ? 1 : 0) + ((r.likes && r.likes !== '0') || r.likesExact ? 1 : 0);
   }
 
@@ -641,10 +643,10 @@ import { WEB } from './constants.js';
       const byline = r.shortBylineText || r.longBylineText;
       const author = getTextFromObject(byline) || '';
       const authorId = byline?.runs?.[0]?.navigationEndpoint?.browseEndpoint?.browseId
-        || r.channelThumbnailSupportedRenderers?.channelThumbnailWithLinkRenderer?.navigationEndpoint?.browseEndpoint?.browseId
-        || '';
+      || r.channelThumbnailSupportedRenderers?.channelThumbnailWithLinkRenderer?.navigationEndpoint?.browseEndpoint?.browseId
+      || '';
       const authorUrl = byline?.runs?.[0]?.navigationEndpoint?.browseEndpoint?.canonicalBaseUrl
-        || (authorId ? `/channel/${authorId}` : '');
+      || (authorId ? `/channel/${authorId}` : '');
       let views = getTextFromObject(r.shortViewCountText || r.viewCountText);
       let publishDate = getTextFromObject(r.publishedTimeText);
       if ((!views || !publishDate) && r.videoInfo?.runs) {
@@ -749,7 +751,7 @@ import { WEB } from './constants.js';
         if (authorPart?.avatarStack?.avatarStackViewModel?.text?.content) {
           result.authorName = authorPart.avatarStack.avatarStackViewModel.text.content;
           const cmd = authorPart.avatarStack.avatarStackViewModel.rendererContext?.commandContext?.onTap?.innertubeCommand
-            || authorPart.avatarStack.avatarStackViewModel.text?.commandRuns?.[0]?.onTap?.innertubeCommand;
+          || authorPart.avatarStack.avatarStackViewModel.text?.commandRuns?.[0]?.onTap?.innertubeCommand;
           if (cmd?.browseEndpoint?.browseId) {
             result.authorId = cmd.browseEndpoint.browseId;
           }
