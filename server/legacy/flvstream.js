@@ -83,6 +83,7 @@ export function streamFlv(res, { ffmpeg, input, args, duration, bound, onDone })
   const end = async () => {
     if (finished) return;
     finished = true;
+    if (!written && !head.length) { onDone && onDone(); return res.destroy(); }
     if (!headDone && head.length) { writeDouble(head, 'duration', duration); writeDouble(head, 'filesize', bound); written += head.length; await writeAll(res, head); }
     if (written < bound) await writePad(res, bound - written);
     res.end();
