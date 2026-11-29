@@ -62,7 +62,7 @@ router.get('/media/:file', async (req, res) => {
 
 const PRESETS = {
   wii: { h: WII_HEIGHT, v: '350k', ab: '64k', ar: '22050', ac: '1', fps: '15' },
-  flv: { h: Number(process.env.VIVID_FLV_HEIGHT) || 360, v: '900k', ab: '96k', ar: '44100', ac: '2', fps: '25', sized: true },
+  flv: { h: Number(process.env.VIVID_FLV_HEIGHT) || 360, v: '900k', ab: '96k', ar: '44100', ac: '2', fps: '25', sized: process.env.VIVID_FLV_SIZED === '1' },
 };
 
 async function transcode(req, res, id, preset) {
