@@ -18,8 +18,9 @@
 
 import { spawn } from 'child_process';
 
-const PAD_MIN = 28;
-const MAX_TAG = 16 * 1024 * 1024 - 64;
+const PAD_OVERHEAD = 26;
+const PAD_MAX_STR = 65000;
+const PAD_MIN = PAD_OVERHEAD;
 
 export function sizeBound(duration, vbps, abps) {
   return Math.ceil(duration * (vbps + abps) / 8 * 1.07) + 8192;
@@ -31,14 +32,18 @@ function writeDouble(buf, key, value) {
   if (i >= 0 && i + k.length + 8 <= buf.length) buf.writeDoubleBE(value, i + k.length);
 }
 
-function padHeader(len) {
-  const dataSize = 8 + 5 + len;
-  const h = Buffer.alloc(11 + 8 + 5);
-  h[0] = 0x12;
-  h.writeUIntBE(dataSize, 1, 3);
-  h[11] = 0x02; h.writeUInt16BE(5, 12); h.write('onPad', 14, 'latin1');
-  h[19] = 0x0c; h.writeUInt32BE(len, 20);
-  return h;
+function padTag(strLen, ts) {
+  const dataSize = 8 + 3 + strLen;
+  const buf = Buffer.alloc(11 + dataSize + 4, 0x20);
+  buf[0] = 0x12;
+  buf.writeUIntBE(dataSize, 1, 3);
+  buf.writeUIntBE(ts & 0xffffff, 4, 3);
+  buf[7] = (ts >>> 24) & 0xff;
+  buf[8] = buf[9] = buf[10] = 0;
+  buf[11] = 0x02; buf.writeUInt16BE(5, 12); buf.write('onPad', 14, 'latin1');
+  buf[19] = 0x02; buf.writeUInt16BE(strLen, 20);
+  buf.writeUInt32BE(11 + dataSize, 11 + dataSize);
+  return buf;
 }
 
 function writeAll(res, buf) {
@@ -50,22 +55,12 @@ function writeAll(res, buf) {
   });
 }
 
-async function writePad(res, remaining) {
+async function writePad(res, remaining, ts) {
+  const full = padTag(PAD_MAX_STR, ts);
   while (remaining > 0) {
-    let tag = Math.min(remaining, MAX_TAG + 28);
-    if (remaining - tag > 0 && remaining - tag < PAD_MIN) tag = remaining - PAD_MIN;
-    const len = tag - 28;
-    await writeAll(res, padHeader(len));
-    let left = len;
-    const zeros = Buffer.alloc(65536);
-    while (left > 0) {
-      const n = Math.min(left, zeros.length);
-      await writeAll(res, n === zeros.length ? zeros : zeros.subarray(0, n));
-      left -= n;
-    }
-    const prev = Buffer.alloc(4);
-    prev.writeUInt32BE(11 + (8 + 5 + len), 0);
-    await writeAll(res, prev);
+    let tag = Math.min(remaining, full.length);
+    if (remaining - tag > 0 && remaining - tag < PAD_OVERHEAD) tag = remaining - PAD_OVERHEAD;
+    await writeAll(res, tag === full.length ? full : padTag(tag - PAD_OVERHEAD, ts));
     remaining -= tag;
   }
 }
@@ -78,14 +73,14 @@ export function streamFlv(res, { ffmpeg, input, args, duration, bound, onDone })
   let headDone = false;
   let finished = false;
 
-  res.writeHead(200, { 'Content-Type': 'video/x-flv', 'Content-Length': String(bound), 'Cache-Control': 'no-store', 'Accept-Ranges': 'none' });
+  res.writeHead(200, { 'Content-Type': 'video/x-flv', 'Content-Length': String(bound), 'Cache-Control': 'no-cache', 'Accept-Ranges': 'none' });
 
   const end = async () => {
     if (finished) return;
     finished = true;
     if (!written && !head.length) { onDone && onDone(); return res.destroy(); }
     if (!headDone && head.length) { writeDouble(head, 'duration', duration); writeDouble(head, 'filesize', bound); written += head.length; await writeAll(res, head); }
-    if (written < bound) await writePad(res, bound - written);
+    if (written < bound) await writePad(res, bound - written, Math.max(0, Math.round(duration * 1000)));
     res.end();
     onDone && onDone();
   };
