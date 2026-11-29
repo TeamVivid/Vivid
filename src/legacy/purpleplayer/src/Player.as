@@ -79,6 +79,8 @@ class Player {
 	static var nativeVideo:Boolean = false;
 	static var wiiMaxKbps:Number = 700;
 	static var FONT:String = "Verdana";
+	static var startGate:Boolean = false;
+	static var debugOn:Boolean = false;
 
 	static function main(mc:MovieClip):Void {
 		base = (mc != undefined) ? mc : _level0;
@@ -182,6 +184,7 @@ class Player {
 		loopOn = (String(fv("loop")) == "1" || String(fv("loop")) == "true");
 		noControls = (String(fv("nocontrols")) == "1" || String(fv("nocontrols")) == "true");
 		apiMode = (String(fv("api")) == "1" || String(fv("api")) == "true");
+		debugOn = (String(fv("debug")) == "1");
 		volume = Number(fv("volume"));
 		if (isNaN(volume)) volume = 0.8;
 		volume = Math.max(0, Math.min(1, volume));
@@ -250,6 +253,7 @@ class Player {
 		};
 		ns.onStatus = function(i:Object):Void {
 			var c:String = i.code;
+			if (Player.debugOn) { Player.msg.text = c + "\nloaded=" + Player.ns.bytesLoaded + " total=" + Player.ns.bytesTotal + "\nt=" + Player.ns.time; Player.msg._visible = true; }
 			if (c == "NetStream.Play.Stop") {
 				Player.onEnd();
 			} else if (c == "NetStream.Play.StreamNotFound" || c == "NetStream.Play.Failed" || c == "NetStream.Play.FileStructureInvalid" || c == "NetStream.Play.NoSupportedTrackFound") {
@@ -532,9 +536,23 @@ class Player {
 		}
 		hasPlayed = true;
 		buffering = true;
-		ns.setBufferTime(isWiiPlatform ? 3 : 2);
 		ns.play(url);
-		if (!pendingPlaying) ns.pause(true);
+		ns.pause(true);
+		ns.seek(0);
+		ns.setBufferTime(isWiiPlatform ? 3 : 5);
+		startGate = true;
+	}
+
+	static function checkStartGate():Void {
+		if (!startGate) return;
+		var bl:Number = ns.bytesLoaded;
+		var bt:Number = ns.bytesTotal;
+		if (isNaN(bl) || bl <= 0) return;
+		var pct:Number = (bt > 0) ? (bl / bt) * 100 : 100;
+		if (pct >= 10 && (bl >= 65536 || bl >= bt)) {
+			startGate = false;
+			if (playing || pendingPlaying) ns.pause(false);
+		}
 	}
 
 	static function restart():Void {
@@ -821,6 +839,7 @@ class Player {
 		}
 	}
 	static function tick():Void {
+		checkStartGate();
 		checkFS();
 		updateSubtitles();
 		if (vidW <= 0 && hasPlayed) {
