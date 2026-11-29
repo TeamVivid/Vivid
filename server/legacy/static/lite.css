@@ -36,3 +36,13 @@ body.light .desc { border-color: #d8d8d8; }
 .err { color: #ff6b6b; }
 .ok { color: #4caf50; }
 .foot { margin: 16px 0 0 0; padding: 10px 12px; border-top: 1px solid #333333; font-size: 11px; color: #888888; text-align: center; }
+.chan { margin: 4px 0; }
+.av { padding-right: 8px; }
+.avi { border-radius: 50%; }
+.cm td { border-bottom: 1px solid #2a2a2a; }
+body.light .cm td { border-bottom-color: #e2e2e2; }
+.rp { margin-left: 24px; width: auto; }
+.ct { margin: 2px 0; line-height: 1.35; word-wrap: break-word; }
+.badge { font-size: 10px; padding: 0 4px; border: 1px solid #666666; color: #999999; }
+.rl { font-size: 11px; font-weight: bold; }
+.rpl { margin: 0; }

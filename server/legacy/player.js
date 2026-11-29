@@ -45,10 +45,12 @@ const swfObject = (swf, vars, w, h, inner, inUrl = false) => {
 const videoTag = (src, poster, w, h, inner) =>
 `<video src="${src}" poster="${poster}" width="${w}" height="${h}" controls="controls" preload="none">${inner}</video>`;
 
-export function playerHtml({ mode, id, base, poster }) {
+export function playerHtml({ mode, id, base, poster, title = '' }) {
   const mp4 = '/legacy/media/' + q(id) + '.mp4';
-  const link = `<p class="nop">No player available in this browser. <a href="${mp4}">Download the video (MP4)</a></p>`;
-  const dl = `<p class="dl"><a href="${mp4}">Download MP4</a></p>`;
+  const nm = title ? '?n=' + q(String(title).slice(0, 100)) : '';
+  const extra = process.env.VIVID_WMV === '0' ? '' : ` | <a href="/legacy/wmv/${q(id)}.wmv${nm}">Download WMV (WMV2, live)</a> | <a href="/legacy/avi/${q(id)}.avi${nm}">Download AVI (WMV2)</a>`;
+  const link = `<p class="nop">No player available in this browser. <a href="${mp4}">Download the video (MP4)</a>${extra}</p>`;
+  const dl = `<p class="dl"><a href="${mp4}">Download MP4</a>${extra}</p>`;
 
   if (mode === 'wii') {
     const flv = base + '/legacy/wii/' + q(id) + '.flv';

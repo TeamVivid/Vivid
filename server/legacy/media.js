@@ -19,6 +19,10 @@
 
 import { Router } from 'express';
 import { spawn } from 'child_process';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { createReadStream, promises as fsp } from 'fs';
+import { randomBytes } from 'crypto';
 import { isVideoId, q } from './html.js';
 import { pipeLocal } from './pipe.js';
 import { streamFlv, sizeBound } from './flvstream.js';
@@ -62,7 +66,7 @@ router.get('/media/:file', async (req, res) => {
 
 const PRESETS = {
   wii: { h: WII_HEIGHT, v: '350k', ab: '64k', ar: '22050', ac: '1', fps: '15' },
-  flv: { h: Number(process.env.VIVID_FLV_HEIGHT) || 360, v: '900k', ab: '96k', ar: '44100', ac: '2', fps: '25', sized: process.env.VIVID_FLV_SIZED === '1' },
+  flv: { h: Number(process.env.VIVID_FLV_HEIGHT) || 360, v: '900k', ab: '96k', ar: '44100', ac: '2', fps: '25', sized: true },
 };
 
 async function transcode(req, res, id, preset) {
@@ -106,5 +110,101 @@ async function transcode(req, res, id, preset) {
 
 router.get('/wii/:file', (req, res) => transcode(req, res, String(req.params.file).replace(/\.flv$/, ''), PRESETS.wii));
 router.get('/flv/:file', (req, res) => transcode(req, res, String(req.params.file).replace(/\.flv$/, ''), PRESETS.flv));
+
+
+const PORT = () => Number(process.env.PORT) || 3067;
+const WMV_ON = process.env.VIVID_WMV !== '0';
+const VIDEO_WMV2 = ['-vf', 'scale=640:-2', '-c:v', 'wmv2', '-vtag', 'WMV2', '-b:v', '1000k', '-r', '25'];
+const TMP_PREFIX = 'vivid-wmv-';
+
+const downloadName = (title, id, ext) => {
+  const base = String(title || '').replace(/[\\/:*?"<>|\x00-\x1f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
+  return (base || id) + ext;
+};
+const disposition = (name) => {
+  const ascii = name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+  const utf = encodeURIComponent(name).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${utf}`;
+};
+
+async function prepareDownload(req, res, id) {
+  if (!WMV_ON) { res.status(404).send('Disabled'); return null; }
+  if (!isVideoId(id)) { res.status(400).send('Bad id'); return null; }
+  if (jobs >= MAX_JOBS) { res.status(503).send('Too many encodes running, try again in a moment'); return null; }
+  jobs++;
+  let released = false;
+  const release = () => { if (!released) { released = true; jobs--; } };
+  try {
+    const { url } = await getItag18Info(req.extractor, id);
+    return { input: `http://127.0.0.1:${PORT()}${proxyStreamPath(url)}`, release };
+  } catch (e) {
+    release();
+    res.status(502).send(e.message);
+    return null;
+  }
+}
+
+router.get('/wmv/:file', async (req, res) => {
+  const id = String(req.params.file).replace(/\.wmv$/, '');
+  const job = await prepareDownload(req, res, id);
+  if (!job) return;
+  const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-i', job.input, ...VIDEO_WMV2,
+  '-c:a', 'wmav2', '-b:a', '128k', '-ar', '44100', '-ac', '2', '-f', 'asf', 'pipe:1'];
+  let ff;
+  try { ff = spawn(FFMPEG, args, { stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { job.release(); return res.status(500).send('ffmpeg missing'); }
+  ff.on('error', () => { job.release(); if (!res.headersSent) res.status(500).send('ffmpeg missing'); else res.end(); });
+  ff.on('close', () => { job.release(); res.end(); });
+  ff.stderr.on('data', (d) => console.warn('[wmv]', String(d).trim().split('\n')[0]));
+  res.writeHead(200, {
+    'Content-Type': 'video/x-ms-wmv',
+    'Content-Disposition': disposition(downloadName(req.query.n, id, '.wmv')),
+                'Cache-Control': 'no-store', 'Accept-Ranges': 'none',
+  });
+  ff.stdout.pipe(res);
+  res.on('close', () => { try { ff.kill('SIGKILL'); } catch (e) {} });
+});
+
+
+router.get('/avi/:file', async (req, res) => {
+  const id = String(req.params.file).replace(/\.avi$/, '');
+  const job = await prepareDownload(req, res, id);
+  if (!job) return;
+  const tmp = join(tmpdir(), TMP_PREFIX + randomBytes(8).toString('hex') + '.avi');
+  const cleanup = () => { fsp.unlink(tmp).catch(() => {}); };
+  const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-i', job.input, ...VIDEO_WMV2,
+  '-c:a', 'libmp3lame', '-b:a', '128k', '-ar', '44100', '-ac', '2', '-f', 'avi', tmp];
+  let ff;
+  try { ff = spawn(FFMPEG, args, { stdio: ['ignore', 'ignore', 'pipe'] }); } catch (e) { job.release(); return res.status(500).send('ffmpeg missing'); }
+  let gone = false;
+  res.on('close', () => { gone = true; try { ff.kill('SIGKILL'); } catch (e) {} });
+  ff.stderr.on('data', (d) => console.warn('[avi]', String(d).trim().split('\n')[0]));
+  ff.on('error', () => { job.release(); cleanup(); if (!res.headersSent) res.status(500).send('ffmpeg missing'); });
+  ff.on('close', async (code) => {
+    job.release();
+    if (gone) return cleanup();
+    try {
+      const st = await fsp.stat(tmp);
+      if (code !== 0 || !st.size) throw new Error('encode failed');
+      res.writeHead(200, {
+        'Content-Type': 'video/x-msvideo',
+        'Content-Length': String(st.size),
+                    'Content-Disposition': disposition(downloadName(req.query.n, id, '.avi')),
+                    'Cache-Control': 'no-store', 'Accept-Ranges': 'none',
+      });
+      const rs = createReadStream(tmp);
+      rs.on('error', () => res.destroy());
+      rs.on('close', cleanup);
+      res.on('close', () => rs.destroy());
+      rs.pipe(res);
+    } catch (e) {
+      cleanup();
+      if (!res.headersSent) res.status(502).send('Encoding failed');
+    }
+  });
+});
+
+fsp.readdir(tmpdir()).then((names) => Promise.all(names.filter((n) => n.startsWith(TMP_PREFIX)).map(async (n) => {
+  try { const p = join(tmpdir(), n); if (Date.now() - (await fsp.stat(p)).mtimeMs > 3600000) await fsp.unlink(p); } catch (e) {}
+}))).catch(() => {});
 
 export default router;
