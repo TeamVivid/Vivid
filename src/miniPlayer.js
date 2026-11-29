@@ -20,7 +20,7 @@
 import { icon } from './icons.js';
 import { escapeHtml, setRestoreHook } from './router.js';
 
-export const isPhone = () => window.matchMedia('(max-width: 760px)').matches;
+export const isPhone = () => window.matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 500px)').matches;
 
 let lastBrowse = '#/';
 window.addEventListener('hashchange', () => {
