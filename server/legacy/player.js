@@ -19,30 +19,31 @@
 
 import { esc, q } from './html.js';
 
-const swfObject = (swf, vars, w, h, inner) => {
+const swfObject = (swf, vars, w, h, inner, inUrl = false) => {
   const fv = esc(vars);
+  const url = inUrl ? esc(swf + '?' + vars) : swf;
   return `<object classid="clsid:d27cdb6e-ae6d-11cf-96b8-444553540000" width="${w}" height="${h}">
-<param name="movie" value="${swf}">
-<param name="flashvars" value="${fv}">
-<param name="allowFullScreen" value="true">
-<param name="allowScriptAccess" value="never">
-<param name="quality" value="high">
-<param name="bgcolor" value="#0E0818">
-<!--[if !IE]> <-->
-<object type="application/x-shockwave-flash" data="${swf}" width="${w}" height="${h}">
-<param name="flashvars" value="${fv}">
-<param name="allowFullScreen" value="true">
-<param name="bgcolor" value="#0E0818">
-<!--> <![endif]-->
-${inner}
-<!--[if !IE]> <-->
-</object>
-<!--> <![endif]-->
-</object>`;
+  <param name="movie" value="${url}">
+  <param name="flashvars" value="${fv}">
+  <param name="allowFullScreen" value="true">
+  <param name="allowScriptAccess" value="never">
+  <param name="quality" value="high">
+  <param name="bgcolor" value="#0E0818">
+  <!--[if !IE]> <-->
+  <object type="application/x-shockwave-flash" data="${url}" width="${w}" height="${h}">
+  <param name="flashvars" value="${fv}">
+  <param name="allowFullScreen" value="true">
+  <param name="bgcolor" value="#0E0818">
+  <!--> <![endif]-->
+  ${inner}
+  <!--[if !IE]> <-->
+  </object>
+  <!--> <![endif]-->
+  </object>`;
 };
 
 const videoTag = (src, poster, w, h, inner) =>
-  `<video src="${src}" poster="${poster}" width="${w}" height="${h}" controls="controls" preload="none">${inner}</video>`;
+`<video src="${src}" poster="${poster}" width="${w}" height="${h}" controls="controls" preload="none">${inner}</video>`;
 
 export function playerHtml({ mode, id, base, poster }) {
   const mp4 = '/legacy/media/' + q(id) + '.mp4';
@@ -58,7 +59,7 @@ export function playerHtml({ mode, id, base, poster }) {
 
   const flv = base + '/legacy/flv/' + q(id) + '.flv';
   const vars = 'videopath=' + q(flv) + '&autoplay=0&poster=' + q(poster);
-  const flash = (inner) => swfObject('/legacy/swf/purpleplayer.swf', vars, 480, 300, inner);
+  const flash = (inner) => swfObject('/legacy/swf/purpleplayer.swf', vars, 480, 300, inner, true);
   if (mode === 'flash') return flash(videoTag(mp4, poster, 480, 270, link)) + dl;
   return videoTag(mp4, poster, 480, 270, flash(link)) + dl;
 }
