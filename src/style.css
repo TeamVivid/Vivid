@@ -3355,8 +3355,10 @@ html.pwa body { overscroll-behavior: none; }
   }
   .video-js.vjs-center-visible .vjs-center-wrap .vjs-center-toggle,
   .video-js:not(.vjs-has-started) .vjs-center-wrap .vjs-center-toggle { pointer-events: auto; }
-  .watch-player-wrapper .video-js .vjs-control-bar { opacity: 0; visibility: hidden; pointer-events: none; }
-  .watch-player-wrapper .video-js.vjs-center-visible .vjs-control-bar { opacity: 1; visibility: visible; pointer-events: auto; }
+  .watch-player-wrapper .video-js .vjs-control-bar,
+  .vjs-center-toggle { transition: opacity 0.25s ease, visibility 0.25s ease !important; }
+  .watch-player-wrapper .video-js .vjs-control-bar { opacity: 0 !important; visibility: hidden !important; pointer-events: none; }
+  .watch-player-wrapper .video-js.vjs-center-visible .vjs-control-bar { opacity: 1 !important; visibility: visible !important; pointer-events: auto; }
   .mini-video .vjs-center-wrap { display: none !important; }
 
   .watch-player-wrapper .video-js .vjs-time-control { line-height: 3.6em; white-space: nowrap; }
