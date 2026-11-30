@@ -19,6 +19,7 @@
 
 import { icon } from './icons.js';
 import { VIDEO_CODECS, AUDIO_CODECS } from './codecs.js';
+import { canInstall, isInstalled, isIos, promptInstall } from './mobile.js';
 
 export const THEMES = [
   { id: 'dark', name: 'Dark (Default)', bg: '#0f0f0f', surface: '#1a1a1a', accent: '#7c4dff' },
@@ -160,6 +161,13 @@ const row = (label, desc, control) => `
     ${control}
   </div>`;
 
+const installRow = () => {
+  if (isInstalled()) return row('Install app', 'Vivid is installed on this device', '<span class="setting-desc">Installed</span>');
+  if (canInstall()) return row('Install app', 'Add Vivid to your home screen or desktop', '<button type="button" class="search-chip" id="pwa-install-btn">Install</button>');
+  if (isIos()) return row('Install app', 'Tap Share, then "Add to Home Screen"', '');
+  return row('Install app', 'Not available in this browser right now', '<button type="button" class="search-chip" id="pwa-install-btn" disabled>Install</button>');
+};
+
 const SB_ACTIONS = [['skip_show', 'Skip'], ['show_only', 'Show'], ['disabled', 'Off']];
 
 
@@ -215,6 +223,9 @@ export function openSettingsModal() {
             ${row('Hide popular on home', 'Do not show trending videos on the home page', toggle('disablePopularHome', cur.disablePopularHome))}
             ${row('Shorts in search', 'Show the Shorts shelf and filter on the results page', toggle('showShortsInResults', cur.showShortsInResults))}
           </div>
+
+          <h3 class="settings-group-title">App</h3>
+          <div class="settings-group" id="pwa-install-group">${installRow()}</div>
         </section>
 
         <section class="settings-pane" id="pane-playback">
@@ -262,7 +273,14 @@ export function openSettingsModal() {
   const prevOverflow = document.body.style.overflow;
   document.body.style.overflow = 'hidden';
 
+  const refreshInstall = () => {
+    const g = page.querySelector('#pwa-install-group');
+    if (g) g.innerHTML = installRow();
+  };
+  window.addEventListener('vivid-install-changed', refreshInstall);
+
   const close = () => {
+    window.removeEventListener('vivid-install-changed', refreshInstall);
     page.remove();
     document.body.style.overflow = prevOverflow;
   };
@@ -283,6 +301,10 @@ export function openSettingsModal() {
   };
 
   page.addEventListener('click', (e) => {
+    if (e.target.closest('#pwa-install-btn')) {
+      promptInstall();
+      return;
+    }
     const nav = e.target.closest('.settings-nav-btn');
     if (nav) {
       page.querySelectorAll('.settings-nav-btn').forEach(b => b.classList.toggle('active', b === nav));
