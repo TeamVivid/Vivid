@@ -396,7 +396,7 @@ import { getTextFromObject, getAttributedText, parseSuccinctVideo, parseSuccinct
                   result.author = {
                     id: be?.browseId || result.author.id || '',
                     name: hdr.title || result.author.name || '',
-                    subscribers: hdr.subtitle ? `${hdr.subtitle} subscribers` : (result.author.subscribers || ''),
+                    subscribers: hdr.subtitle ? hdr.subtitle.trim() : (result.author.subscribers || ''),
                     iconUrl: hdr.avatar?.avatarViewModel?.image?.sources?.[0]?.url || result.author.iconUrl || '',
                     verified: hasVerifiedBadge(hdr) || result.author.verified,
                   };
