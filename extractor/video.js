@@ -81,6 +81,10 @@ import { getTextFromObject, getAttributedText, parseSuccinctVideo, parseSuccinct
         const title = r.likeButton?.toggleButtonRenderer?.defaultText?.simpleText || r.likeButton?.toggleButtonRenderer?.defaultText?.runs?.[0]?.text;
         if (title && !likes) likes = title;
       }
+      if (node.videoSubtitleViewModel && !likes) {
+        const lk = node.videoSubtitleViewModel.likeCountIfIndifferent?.likeCount?.content;
+        if (lk) likes = lk.replace(/\s*likes?$/i, '').trim();
+      }
       if (node.listItemLikeCountViewModel?.valueIfLiked) {
         const str = node.listItemLikeCountViewModel.valueIfLiked;
         const num = parseInt(str.replace(/[^0-9]/g, ''), 10);
@@ -371,6 +375,32 @@ import { getTextFromObject, getAttributedText, parseSuccinctVideo, parseSuccinct
                   iconUrl: getThumbnailUrlExact(owner?.thumbnail?.thumbnails, 72),
                   verified: hasVerifiedBadge(owner.ownerBadges || owner.badges),
                 };
+              }
+              if (item.videoMetadataViewModel && !result.title) {
+                const vmm = item.videoMetadataViewModel;
+                result.title = vmm.title?.content || result.title;
+                const sub = vmm.videoSubtitle?.videoSubtitleViewModel;
+                if (sub) {
+                  result.views = sub.viewCount?.content || result.views;
+                  result.publishDate = sub.dateA11yLabel || sub.date?.content || result.publishDate;
+                  const lk = sub.likeCountIfIndifferent || sub.likeCountIfLiked || sub.likeCountIfDisliked;
+                  const lkText = lk?.likeCount?.content?.replace(/\s*likes?$/i, '').trim();
+                  if (lkText && (!result.likes || result.likes === '0')) result.likes = lkText;
+                  if (!result.author.name && sub.subtitle?.content) result.author.name = sub.subtitle.content;
+                }
+              }
+              if (item.compactifyVideoActionBarViewModel?.channelBar?.compactChannelBarViewModel) {
+                const hdr = item.compactifyVideoActionBarViewModel.channelBar.compactChannelBarViewModel.channelBarHeader?.channelBarHeaderViewModel;
+                if (hdr) {
+                  const be = hdr.onTap?.innertubeCommand?.browseEndpoint;
+                  result.author = {
+                    id: be?.browseId || result.author.id || '',
+                    name: hdr.title || result.author.name || '',
+                    subscribers: hdr.subtitle ? `${hdr.subtitle} subscribers` : (result.author.subscribers || ''),
+                    iconUrl: hdr.avatar?.avatarViewModel?.image?.sources?.[0]?.url || result.author.iconUrl || '',
+                    verified: hasVerifiedBadge(hdr) || result.author.verified,
+                  };
+                }
               }
               if (item.slimVideoDescriptionRenderer) {
                 const svdr = item.slimVideoDescriptionRenderer;
