@@ -20,6 +20,34 @@
 const isStandalone = () =>
   window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
 
+let installPrompt = null;
+
+export const canInstall = () => !isStandalone() && installPrompt !== null;
+export const isInstalled = () => isStandalone();
+export const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+export async function promptInstall() {
+  if (!installPrompt) return false;
+  const ev = installPrompt;
+  installPrompt = null;
+  ev.prompt();
+  const { outcome } = await ev.userChoice.catch(() => ({ outcome: 'dismissed' }));
+  window.dispatchEvent(new CustomEvent('vivid-install-changed'));
+  return outcome === 'accepted';
+}
+
+function setupInstallPrompt() {
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    installPrompt = e;
+    window.dispatchEvent(new CustomEvent('vivid-install-changed'));
+  });
+  window.addEventListener('appinstalled', () => {
+    installPrompt = null;
+    window.dispatchEvent(new CustomEvent('vivid-install-changed'));
+  });
+}
+
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator) || !import.meta.env.PROD) return;
   window.addEventListener('load', () => {
@@ -94,6 +122,7 @@ function setupMobileChrome() {
 
 export function setupMobileApp() {
   if (isStandalone()) document.documentElement.classList.add('pwa');
+  setupInstallPrompt();
   registerServiceWorker();
   setupMobileChrome();
-}
+                                                    }
