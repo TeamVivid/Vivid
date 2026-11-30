@@ -3334,7 +3334,8 @@ html.pwa body { overscroll-behavior: none; }
     opacity: 0; pointer-events: none; transition: opacity 0.2s ease;
   }
   .vjs-center-toggle svg { display: block; }
-  .video-js.vjs-center-visible .vjs-center-toggle { opacity: 1; pointer-events: auto; }
+  .video-js.vjs-center-visible .vjs-center-toggle,
+  .video-js:not(.vjs-has-started) .vjs-center-toggle { opacity: 1; pointer-events: auto; }
   .video-js.vjs-waiting .vjs-center-toggle,
   .video-js.vjs-seeking .vjs-center-toggle { display: none; }
   .mini-video .vjs-center-toggle { display: none !important; }
@@ -3352,7 +3353,10 @@ html.pwa body { overscroll-behavior: none; }
     position: static; margin: 0; top: auto; left: auto; pointer-events: none;
     background: rgba(0, 0, 0, 0.6); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15);
   }
-  .video-js.vjs-center-visible .vjs-center-wrap .vjs-center-toggle { pointer-events: auto; }
+  .video-js.vjs-center-visible .vjs-center-wrap .vjs-center-toggle,
+  .video-js:not(.vjs-has-started) .vjs-center-wrap .vjs-center-toggle { pointer-events: auto; }
+  .watch-player-wrapper .video-js .vjs-control-bar { opacity: 0; visibility: hidden; pointer-events: none; }
+  .watch-player-wrapper .video-js.vjs-center-visible .vjs-control-bar { opacity: 1; visibility: visible; pointer-events: auto; }
   .mini-video .vjs-center-wrap { display: none !important; }
 
   .watch-player-wrapper .video-js .vjs-time-control { line-height: 3.6em; white-space: nowrap; }
