@@ -45,6 +45,7 @@ export function setupPlayerTouch({ player, onSwipeDown }) {
   const hideCenter = () => {
     clearTimeout(hideTimer);
     root.classList.remove('vjs-center-visible');
+    player.userActive(false);
   };
   const showCenter = () => {
     root.classList.add('vjs-center-visible');
@@ -145,4 +146,4 @@ export function setupPlayerTouch({ player, onSwipeDown }) {
     else orient?.unlock?.();
   });
   player.on('dispose', () => orient?.removeEventListener?.('change', onOrient));
-}
+    }
