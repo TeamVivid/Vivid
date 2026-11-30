@@ -41,10 +41,21 @@ export function setupPlayerTouch({ player, onSwipeDown }) {
     center.innerHTML = paused ? PLAY : PAUSE;
     center.setAttribute('aria-label', paused ? 'Play' : 'Pause');
   };
+  let hideTimer = null;
+  const hideCenter = () => {
+    clearTimeout(hideTimer);
+    root.classList.remove('vjs-center-visible');
+  };
+  const showCenter = () => {
+    root.classList.add('vjs-center-visible');
+    player.userActive(true);
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(hideCenter, 3000);
+  };
   const toggle = () => {
     if (player.paused() || player.ended()) player.play()?.catch(() => {});
     else player.pause();
-    player.userActive(true);
+    showCenter();
   };
   center.addEventListener('click', (e) => { e.stopPropagation(); toggle(); });
   const centerWrap = document.createElement('div');
@@ -75,7 +86,7 @@ export function setupPlayerTouch({ player, onSwipeDown }) {
     if (now - last.t < 320 && last.side === side) {
       clearTimeout(pendingTap);
       last = { t: 0, side: '' };
-      if (side === 'mid') return void toggle();
+      if (side === 'mid') return;
       const dur = player.duration() || Infinity;
       const to = player.currentTime() + (side === 'left' ? -SEEK_S : SEEK_S);
       player.currentTime(Math.max(0, Math.min(dur, to)));
@@ -84,9 +95,12 @@ export function setupPlayerTouch({ player, onSwipeDown }) {
     }
     last = { t: now, side };
     clearTimeout(pendingTap);
-    pendingTap = setTimeout(toggle, 300);
+    pendingTap = setTimeout(() => {
+      if (root.classList.contains('vjs-center-visible')) hideCenter();
+      else showCenter();
+    }, 300);
   }, { capture: true });
-  player.on('dispose', () => clearTimeout(pendingTap));
+  player.on('dispose', () => { clearTimeout(pendingTap); clearTimeout(hideTimer); });
 
   let sy = 0, sx = 0, dy = 0, drag = false;
   const reset = () => {
