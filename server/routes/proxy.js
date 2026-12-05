@@ -67,6 +67,11 @@ function nextFallbackUrl(url, triedHosts) {
 
 async function fetchWithRetry(url, fetchArgs, maxRetries = 3) {
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    if (fetchArgs.signal?.aborted) {
+      const abortErr = new Error('The operation was aborted.');
+      abortErr.name = 'AbortError';
+      throw abortErr;
+    }
     try {
       const res = await fetch(url, fetchArgs);
       if (res.status === 403 && attempt < maxRetries) {
@@ -75,6 +80,7 @@ async function fetchWithRetry(url, fetchArgs, maxRetries = 3) {
       }
       return res;
     } catch (err) {
+      if (err.name === 'AbortError') throw err;
       if (attempt < maxRetries && (err.message?.includes('403') || err.code === 'ECONNRESET')) {
         await new Promise(r => setTimeout(r, 400 * Math.pow(2, attempt)));
         continue;
@@ -272,6 +278,7 @@ router.get('/stream', async (req, res) => {
       for (let offset = 0; offset < totalLength; offset += CHUNK_SIZE) {
         const chunkUrl = new URL(location);
         chunkUrl.searchParams.set('range', `${offset}-${Math.min(offset + CHUNK_SIZE, totalLength) - 1}`);
+        if (controller.signal.aborted) return;
         const chunkRes = await openUpstream(chunkUrl.toString());
         if (!chunkRes.ok) return res.destroy();
         await new Promise((resolve, reject) => {
