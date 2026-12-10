@@ -466,6 +466,9 @@ export async function extractJsClient(client, videoId, clientKey, trySabr) {
     try { await client.initPromise; } catch {}
   }
   let targetKey = clientKey;
+  if (trySabr && targetKey === 'mweb') {
+    targetKey = 'web';
+  }
   if (!trySabr && (targetKey === 'tv' || targetKey === 'tvhtml5')) {
     targetKey = 'tv_simply';
   }
@@ -625,7 +628,7 @@ export async function getStreamUrls(client, videoId, options = {}) {
   }
 
   if (trySabr) {
-    for (const key of isWebRequested ? ['web', 'mweb'] : ['mweb', 'web']) {
+    for (const key of ['web']) {
       try {
         const res = await extractJsClient(client, videoId, key, true);
         if (res) return res;
