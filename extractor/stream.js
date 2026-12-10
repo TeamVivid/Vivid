@@ -28,9 +28,15 @@ function isForceSabr() {
   return v === 'true' || v === '1' || v === 'yes';
 }
 
+function isEnableSabr() {
+  const v = process.env.ENABLE_SABR || process.env['ENABLE-SABR'];
+  return v === 'true' || v === '1' || v === 'yes';
+}
+
 function isDisableSabr() {
   const v = process.env.DISABLE_SABR || process.env['DISABLE-SABR'];
-  return v === 'true' || v === '1' || v === 'yes';
+  if (v === 'true' || v === '1' || v === 'yes') return true;
+  return !(isEnableSabr() || isForceSabr());
 }
 
 function getSpecialClientRetry() {
