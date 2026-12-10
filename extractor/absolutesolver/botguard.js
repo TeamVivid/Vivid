@@ -10,6 +10,7 @@ try {
 } catch {}
 
 const GOOG_API_KEY = 'AIzaSyDyT5W0Jh49F30Pqqtyfdf7pDLFKLJoAnw';
+const BG_USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36(KHTML, like Gecko)';
 
 export function base64ToU8(base64) {
   let mod = base64.replace(/-/g, '+').replace(/_/g, '/');
@@ -252,11 +253,11 @@ async function mintCynTokens0(videoId = '', visitorData = '', options = {}) {
   const isTvSimply = clientKey === 'tv_simply' || clientKey === 'tvhtml5_simply';
   const clientConfig = clientKey === 'mweb' ? MWEB : (isTvSimply ? TVHTML5_SIMPLY : (isTv ? TVHTML5 : (clientKey === 'web' ? WEB : MWEB)));
   const clientVersion = options.clientVersion || clientConfig.clientVersion;
-  const userAgent = isTv ? TVHTML5.userAgent : (options.userAgent || clientConfig.userAgent);
+  const userAgent = isTv ? TVHTML5.userAgent : BG_USER_AGENT;
 
   const forceRefresh = options.forceRefresh || options.bypassCache;
   const cookieHeader = getCookieHeader() || process.env.YT_COOKIE_HEADER || '';
-  const cacheKey = `cyn_tokens_v2_${clientKey}_${videoId}_${visitorData || 'none'}${cookieHeader ? '_auth' : ''}`;
+  const cacheKey = `cyn_tokens_v6_${clientKey}_${videoId}_${visitorData || 'none'}${cookieHeader ? '_auth' : ''}`;
   const cached = await getCachedItem(cacheKey);
 
   if (!forceRefresh && cached && cached.expiresAt && Date.now() < cached.expiresAt) {
@@ -273,8 +274,7 @@ async function mintCynTokens0(videoId = '', visitorData = '', options = {}) {
     if (isValid) return cached;
   }
 
-  const isMweb = clientKey === 'mweb';
-  const origin = isMweb ? 'https://m.youtube.com' : 'https://www.youtube.com';
+  const origin = 'https://www.youtube.com';
   const pageUrl = isTv ? 'https://www.youtube.com/tv' : origin + '/';
 
   const dom = new JSDOM('<!DOCTYPE html><html lang="en"><head><title></title></head><body></body></html>', {
@@ -285,8 +285,7 @@ async function mintCynTokens0(videoId = '', visitorData = '', options = {}) {
 
   if (cookieHeader) {
     try {
-      const parts = cookieHeader.split(';');
-      for (const part of parts) {
+      for (const part of cookieHeader.split(';')) {
         if (part.trim()) dom.window.document.cookie = part.trim();
       }
     } catch {}
@@ -298,6 +297,9 @@ async function mintCynTokens0(videoId = '', visitorData = '', options = {}) {
     location: globalThis.location,
     origin: globalThis.origin,
     navigator: globalThis.navigator,
+    addEventListener: globalThis.addEventListener,
+    removeEventListener: globalThis.removeEventListener,
+    dispatchEvent: globalThis.dispatchEvent,
   };
 
   Object.assign(globalThis, {
@@ -310,428 +312,14 @@ async function mintCynTokens0(videoId = '', visitorData = '', options = {}) {
     dispatchEvent: dom.window.dispatchEvent.bind(dom.window),
   });
 
-  if (isTv) {
-    const starboardMock = {
-      version: 15,
-      system: {
-        getDeviceType: () => 'TV',
-        getDeviceModel: () => 'Sony_ATV_sdm845_13140765',
-        getBrand: () => 'Sony',
-        getYear: () => 2024,
-        getSystemPath: () => '',
-        getLocale: () => 'en-US',
-      }
-    };
-    const h5vccMock = {
-      system: {
-        getDeviceType: () => 'TV',
-        getDeviceModel: () => 'Sony_ATV_sdm845_13140765',
-        getBrand: () => 'Sony',
-        getYear: () => 2024,
-        getAdvertisingId: () => '',
-        getLimitAdTracking: () => false,
-        getSystemPath: () => '',
-      },
-      caching: { clearCache: () => {} },
-      storage: { clear: () => {} },
-      crashLog: { register: () => {} },
-    };
-    globalThis.starboard = starboardMock;
-    globalThis.h5vcc = h5vccMock;
-    dom.window.starboard = starboardMock;
-    dom.window.h5vcc = h5vccMock;
-
-    const screenMock = {
-      width: 1920,
-      height: 1080,
-      availWidth: 1920,
-      availHeight: 1080,
-      colorDepth: 24,
-      pixelDepth: 24,
-      orientation: { type: 'landscape-primary', angle: 0 }
-    };
-    try {
-      Object.defineProperty(globalThis, 'screen', { value: screenMock, configurable: true, writable: true });
-      Object.defineProperty(dom.window, 'screen', { value: screenMock, configurable: true, writable: true });
-    } catch {}
-    dom.window.innerWidth = 1920;
-    dom.window.innerHeight = 1080;
-    dom.window.devicePixelRatio = 1.0;
-  }
-  {
-    const createGlMock = () => {
-      const gl = {
-        getExtension(ext) {
-          if (ext === 'WEBGL_debug_renderer_info') {
-            return {
-              UNMASKED_VENDOR_WEBGL: 0x9245,
-              UNMASKED_RENDERER_WEBGL: 0x9246
-            };
-          }
-          if (ext === 'EXT_texture_filter_anisotropic' || ext === 'WEBKIT_EXT_texture_filter_anisotropic') {
-            return { MAX_TEXTURE_MAX_ANISOTROPY_EXT: 0x84ff };
-          }
-          return {};
-        },
-        getParameter(pname) {
-          switch (pname) {
-            case 0x9245: return 'Google Inc. (NVIDIA)';
-            case 0x9246: return 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)';
-            case 0x1f00: return 'WebKit';
-            case 0x1f01: return 'WebKit WebGL';
-            case 0x1f02: return 'WebGL 1.0 (OpenGL ES 2.0 Chromium)';
-            case 0x8b8c: return 'WebGL GLSL ES 1.0 (OpenGL ES GLSL ES 1.0 Chromium)';
-            case 0x0d33: return 16384;
-            case 0x851c: return 16384;
-            case 0x84e8: return 32;
-            case 0x8dfa: return 512;
-            case 0x8b4c: return 32;
-            case 0x8869: return 32;
-            case 0x0d57: return 8;
-            case 0x0d52: return 16;
-            case 0x0d53: return 16;
-            case 0x0d54: return 24;
-            case 0x0d55: return 8;
-            case 0x0d56: return 0;
-            case 0x846e: return 8;
-            default: return 0;
-          }
-        },
-        createBuffer() { return {}; },
-        bindBuffer() {},
-        bufferData() {},
-        createProgram() { return {}; },
-        createShader() { return {}; },
-        shaderSource() {},
-        compileShader() {},
-        attachShader() {},
-        linkProgram() {},
-        useProgram() {},
-        getShaderParameter() { return true; },
-        getProgramParameter() { return true; },
-        getAttribLocation() { return 0; },
-        getUniformLocation() { return {}; },
-        vertexAttribPointer() {},
-        enableVertexAttribArray() {},
-        uniformMatrix4fv() {},
-        uniform1i() {},
-        uniform1f() {},
-        createTexture() { return {}; },
-        bindTexture() {},
-        texParameteri() {},
-        texImage2D() {},
-        createFramebuffer() { return {}; },
-        bindFramebuffer() {},
-        framebufferTexture2D() {},
-        createRenderbuffer() { return {}; },
-        bindRenderbuffer() {},
-        renderbufferStorage() {},
-        framebufferRenderbuffer() {},
-        checkFramebufferStatus() { return 0x8CD5; },
-        viewport() {},
-        clearColor() {},
-        clear() {},
-        enable() {},
-        disable() {},
-        drawArrays() {},
-        drawElements() {},
-        readPixels(x, y, w, h, format, type, pixels) {
-          if (pixels && pixels.fill) pixels.fill(1);
-        }
-      };
-      return gl;
-    };
-
-    const create2dMock = (canvas) => {
-      let _fillStyle = '#000000';
-      let _strokeStyle = '#000000';
-      let _font = '10px sans-serif';
-      return {
-        canvas,
-        get fillStyle() { return _fillStyle; },
-        set fillStyle(val) { _fillStyle = val; },
-        get strokeStyle() { return _strokeStyle; },
-        set strokeStyle(val) { _strokeStyle = val; },
-        get font() { return _font; },
-        set font(val) { _font = val; },
-        textBaseline: 'alphabetic',
-        textAlign: 'start',
-        lineWidth: 1,
-        lineCap: 'butt',
-        lineJoin: 'miter',
-        miterLimit: 10,
-        shadowBlur: 0,
-        shadowColor: 'rgba(0, 0, 0, 0)',
-        shadowOffsetX: 0,
-        shadowOffsetY: 0,
-        globalAlpha: 1.0,
-        globalCompositeOperation: 'source-over',
-        imageSmoothingEnabled: true,
-        fillRect() {},
-        strokeRect() {},
-        clearRect() {},
-        fillText() {},
-        strokeText() {},
-        measureText(text) {
-          const len = (text || '').length;
-          return {
-            width: len * 8,
-            actualBoundingBoxAscent: 10,
-            actualBoundingBoxDescent: 3,
-            actualBoundingBoxLeft: 0,
-            actualBoundingBoxRight: len * 8,
-            fontBoundingBoxAscent: 12,
-            fontBoundingBoxDescent: 4
-          };
-        },
-        beginPath() {},
-        closePath() {},
-        moveTo() {},
-        lineTo() {},
-        quadraticCurveTo() {},
-        bezierCurveTo() {},
-        arc() {},
-        arcTo() {},
-        ellipse() {},
-        rect() {},
-        fill() {},
-        stroke() {},
-        clip() {},
-        isPointInPath() { return false; },
-        isPointInStroke() { return false; },
-        save() {},
-        restore() {},
-        scale() {},
-        rotate() {},
-        translate() {},
-        transform() {},
-        setTransform() {},
-        resetTransform() {},
-        getTransform() { return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }; },
-        createLinearGradient() { return { addColorStop() {} }; },
-        createRadialGradient() { return { addColorStop() {} }; },
-        createPattern() { return {}; },
-        createImageData(w, h) { return { data: new Uint8ClampedArray(w * h * 4), width: w, height: h }; },
-        getImageData(x, y, w, h) {
-          const data = new Uint8ClampedArray(w * h * 4);
-          for (let i = 0; i < data.length; i += 4) {
-            data[i] = 128;
-            data[i + 1] = 128;
-            data[i + 2] = 128;
-            data[i + 3] = 255;
-          }
-          return { data, width: w, height: h, colorSpace: 'srgb' };
-        },
-        putImageData() {},
-        drawImage() {}
-      };
-    };
-
-    if (dom.window.HTMLCanvasElement) {
-      dom.window.HTMLCanvasElement.prototype.getContext = function(type) {
-        if (type === 'webgl' || type === 'experimental-webgl' || type === 'webgl2') {
-          return createGlMock();
-        }
-        if (type === '2d') {
-          return create2dMock(this);
-        }
-        return null;
-      };
-      dom.window.HTMLCanvasElement.prototype.toDataURL = function() {
-        return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMgAAAAyCAYAAAAZFsBDAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAMhSURBVHhe7Z2/SxtRFMfv3Y9oEZG4KQiCihZB/AO0CIK4uAiCihZB/AM0OAgKgiCCi4OIiIgg';
-      };
-      globalThis.HTMLCanvasElement = dom.window.HTMLCanvasElement;
-    }
-    class MockWebGLRenderingContext {}
-    globalThis.WebGLRenderingContext = MockWebGLRenderingContext;
-    dom.window.WebGLRenderingContext = MockWebGLRenderingContext;
-    class MockWebGL2RenderingContext {}
-    globalThis.WebGL2RenderingContext = MockWebGL2RenderingContext;
-    dom.window.WebGL2RenderingContext = MockWebGL2RenderingContext;
-
-    class MockAudioNode {
-      connect(target) { return target; }
-      disconnect() {}
-    }
-    class MockAudioParam {
-      constructor(val = 0) { this.value = val; }
-      setValueAtTime() { return this; }
-      linearRampToValueAtTime() { return this; }
-      exponentialRampToValueAtTime() { return this; }
-      setTargetAtTime() { return this; }
-      setValueCurveAtTime() { return this; }
-      cancelScheduledValues() { return this; }
-    }
-    class MockOscillatorNode extends MockAudioNode {
-      constructor() {
-        super();
-        this.type = 'sine';
-        this.frequency = new MockAudioParam(440);
-        this.detune = new MockAudioParam(0);
-      }
-      start() {}
-      stop() {}
-    }
-    class MockDynamicsCompressorNode extends MockAudioNode {
-      constructor() {
-        super();
-        this.threshold = new MockAudioParam(-24);
-        this.knee = new MockAudioParam(30);
-        this.ratio = new MockAudioParam(12);
-        this.reduction = 0;
-        this.attack = new MockAudioParam(0.003);
-        this.release = new MockAudioParam(0.25);
-      }
-    }
-    class MockAudioContext {
-      constructor() {
-        this.sampleRate = 44100;
-        this.state = 'running';
-        this.destination = new MockAudioNode();
-      }
-      createOscillator() { return new MockOscillatorNode(); }
-      createDynamicsCompressor() { return new MockDynamicsCompressorNode(); }
-      createGain() { return { gain: new MockAudioParam(1), connect() {}, disconnect() {} }; }
-      createAnalyser() {
-        return {
-          fftSize: 2048,
-          frequencyBinCount: 1024,
-          getByteFrequencyData(arr) { if (arr && arr.fill) arr.fill(1); },
-          getFloatFrequencyData(arr) { if (arr && arr.fill) arr.fill(-50); },
-          getByteTimeDomainData(arr) { if (arr && arr.fill) arr.fill(128); },
-          connect() {},
-          disconnect() {}
-        };
-      }
-      createBuffer(channels, length, sampleRate) {
-        return {
-          numberOfChannels: channels,
-          length,
-          sampleRate,
-          duration: length / sampleRate,
-          getChannelData() { return new Float32Array(length); }
-        };
-      }
-      close() { return Promise.resolve(); }
-    }
-    class MockOfflineAudioContext extends MockAudioContext {
-      constructor(channels = 1, length = 44100, sampleRate = 44100) {
-        super();
-        this.channels = channels;
-        this.length = length;
-        this.sampleRate = sampleRate;
-      }
-      startRendering() {
-        const samples = new Float32Array(this.length);
-        for (let i = 0; i < this.length; i++) {
-          samples[i] = Math.sin((i / 44100) * 440 * 2 * Math.PI) * Math.exp(-i / 10000);
-        }
-        return Promise.resolve({
-          numberOfChannels: this.channels,
-          length: this.length,
-          sampleRate: this.sampleRate,
-          duration: this.length / this.sampleRate,
-          getChannelData() { return samples; }
-        });
-      }
-    }
-    globalThis.AudioContext = MockAudioContext;
-    globalThis.webkitAudioContext = MockAudioContext;
-    globalThis.OfflineAudioContext = MockOfflineAudioContext;
-    globalThis.webkitOfflineAudioContext = MockOfflineAudioContext;
-    dom.window.AudioContext = MockAudioContext;
-    dom.window.webkitAudioContext = MockAudioContext;
-    dom.window.OfflineAudioContext = MockOfflineAudioContext;
-    dom.window.webkitOfflineAudioContext = MockOfflineAudioContext;
-
-    const chromeMock = {
-      app: {
-        isInstalled: false,
-        InstallState: { DISABLED: 'disabled', INSTALLED: 'installed', NOT_INSTALLED: 'not_installed' },
-        RunningState: { CANNOT_RUN: 'cannot_run', READY_TO_RUN: 'ready_to_run', RUNNING: 'running' }
-      },
-      csi: () => {},
-      loadTimes: () => ({
-        requestTime: Date.now() / 1000 - 1,
-        startLoadTime: Date.now() / 1000 - 0.9,
-        commitLoadTime: Date.now() / 1000 - 0.5,
-        finishDocumentLoadTime: Date.now() / 1000 - 0.2,
-        finishLoadTime: Date.now() / 1000 - 0.1,
-        firstPaintTime: Date.now() / 1000 - 0.3,
-        firstPaintAfterLoadTime: 0,
-        navigationType: 'Other',
-        wasFetchedViaSpdy: false,
-        wasNpnNegotiated: false,
-        npnNegotiatedProtocol: 'h2',
-        wasAlternateProtocolAvailable: false,
-        connectionInfo: 'h2'
-      })
-    };
-    if (!isTv) {
-      globalThis.chrome = chromeMock;
-      dom.window.chrome = chromeMock;
-    }
-
-    const screenMock = {
-      width: 1920,
-      height: 1080,
-      availWidth: 1920,
-      availHeight: 1040,
-      availLeft: 0,
-      availTop: 0,
-      colorDepth: 24,
-      pixelDepth: 24,
-      orientation: { type: 'landscape-primary', angle: 0 }
-    };
-    try {
-      Object.defineProperty(globalThis, 'screen', { value: screenMock, configurable: true, writable: true });
-      Object.defineProperty(dom.window, 'screen', { value: screenMock, configurable: true, writable: true });
-    } catch {}
-
-    if (isTv) {
-      const tvScreen = { width: 1920, height: 1080, availWidth: 1920, availHeight: 1080, colorDepth: 24, pixelDepth: 24, orientation: { type: 'landscape-primary', angle: 0 } };
-      try {
-        Object.defineProperty(globalThis, 'screen', { value: tvScreen, configurable: true, writable: true });
-        Object.defineProperty(dom.window, 'screen', { value: tvScreen, configurable: true, writable: true });
-      } catch {}
-      dom.window.innerWidth = 1920;
-      dom.window.innerHeight = 1080;
-      dom.window.outerWidth = 1920;
-      dom.window.outerHeight = 1080;
-    } else {
-      dom.window.innerWidth = 1920;
-      dom.window.innerHeight = 919;
-      dom.window.outerWidth = 1920;
-      dom.window.outerHeight = 1040;
-    }
-    dom.window.devicePixelRatio = 1.0;
-  }
-
-  let platform = 'Win32';
-  if (isTv) platform = 'Linux arm64-v8a';
-  else if (userAgent.includes('Android')) platform = 'Linux armv81';
-  else if (userAgent.includes('Linux')) platform = 'Linux x86_64';
-  else if (userAgent.includes('Mac')) platform = 'MacIntel';
-
-  const nav = {
-    userAgent,
-    platform,
-    appVersion: userAgent.replace(/^Mozilla\//, ''),
-    vendor: isTv ? '' : 'Google Inc.',
-    language: 'en-US',
-    languages: ['en-US', 'en'],
-    hardwareConcurrency: isTv ? 4 : 8,
-    deviceMemory: isTv ? 2 : 8,
-  };
-
   try {
-    Object.defineProperty(globalThis, 'navigator', { value: nav, configurable: true, writable: true });
+    Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true, writable: true });
   } catch {
-    globalThis.navigator = nav;
+    globalThis.navigator = dom.window.navigator;
   }
 
   try {
-    const challenge = await getChallenge(clientKey, clientVersion, userAgent);
+    const challenge = await getChallenge(isTv ? clientKey : 'web', isTv ? clientVersion : WEB.clientVersion, userAgent);
     const requestKey = challenge.requestKey || 'O43z0dpjhgX20SCx4KAo';
 
     if (challenge.ytcfg) {
@@ -754,7 +342,8 @@ async function mintCynTokens0(videoId = '', visitorData = '', options = {}) {
       Object.assign(vmFunctions, { asyncSnapshotFunction, shutdownFunction, passEventFunction, checkCameraFunction });
     };
 
-    await vm.a(challenge.program, vmSetupCallback, true, undefined, () => {}, [[], []], undefined, false, undefined);
+    const noop = () => {};
+    await vm.a(challenge.program, vmSetupCallback, true, undefined, noop, [[], []], undefined, false, [noop, noop, noop, noop, noop]);
 
     let waitLoops = 0;
     while (!vmFunctions.asyncSnapshotFunction && waitLoops++ < 100) {
@@ -774,10 +363,12 @@ async function mintCynTokens0(videoId = '', visitorData = '', options = {}) {
       'content-type': 'application/json+protobuf',
       'x-goog-api-key': GOOG_API_KEY,
       'x-user-agent': 'grpc-web-javascript/0.1',
-      'user-agent': userAgent,
-      'origin': origin,
-      'referer': pageUrl
+      'user-agent': userAgent
     };
+    if (isTv) {
+      itHdrs.origin = origin;
+      itHdrs.referer = pageUrl;
+    }
     const itFetchArgs = {
       method: 'POST',
       headers: itHdrs,
@@ -788,9 +379,6 @@ async function mintCynTokens0(videoId = '', visitorData = '', options = {}) {
     const itRes = await fetch(`${origin}/api/jnn/v1/GenerateIT`, itFetchArgs);
     if (!itRes.ok) throw new Error(`GenerateIT failed: ${itRes.status}`);
     const itData = await itRes.json();
-    if (process.env.VIVID_DEBUG_BG) {
-      console.error('[BG-DEBUG]', JSON.stringify({ clientKey, requestKey, hash: challenge.interpreterHash, globalName: challenge.globalName, bgLen: String(botguardResponse).length, it: itData.map((x) => (typeof x === 'string' ? x.slice(0, 16) + '…(' + x.length + ')' : x)) }));
-    }
     const integrityToken = itData[0];
     const ttl = Number(itData[1] || 43200);
 
@@ -824,7 +412,9 @@ async function mintCynTokens0(videoId = '', visitorData = '', options = {}) {
 
     const playerBytes = await minter(new TextEncoder().encode(videoId || visitorData || ''));
     playerCynToken = u8ToBase64(playerBytes, true);
-    if (visitorData && visitorData !== videoId) {
+    if (videoId && !(isTv && visitorData)) {
+      sabrCynToken = playerCynToken;
+    } else if (visitorData) {
       const gvsBytes = await minter(new TextEncoder().encode(visitorData));
       sabrCynToken = u8ToBase64(gvsBytes, true);
     } else {
@@ -847,19 +437,7 @@ async function mintCynTokens0(videoId = '', visitorData = '', options = {}) {
     await setCachedItem(cacheKey, result, Math.max(300, ttl - 60) * 1000);
     return result;
   } finally {
-    delete globalThis.starboard;
-    delete globalThis.h5vcc;
     delete globalThis.yt;
-    delete globalThis.chrome;
-    delete globalThis.HTMLCanvasElement;
-    delete globalThis.WebGLRenderingContext;
-    delete globalThis.WebGL2RenderingContext;
-    delete globalThis.AudioContext;
-    delete globalThis.webkitAudioContext;
-    delete globalThis.OfflineAudioContext;
-    delete globalThis.webkitOfflineAudioContext;
-    delete globalThis.starboard;
-    delete globalThis.h5vcc;
     Object.assign(globalThis, previousGlobal);
   }
 }
