@@ -25,6 +25,66 @@ import { getTextFromObject, getAttributedText, parseSuccinctVideo, parseSuccinct
   import { parseHeatmap } from './heatmap.js';
   import { WEB } from './constants.js';
 
+  function parseCollaborators(node) {
+    const out = [];
+    const seen = new Set();
+    const visit = (o, depth) => {
+      if (!o || typeof o !== 'object' || depth > 40) return;
+      if (Array.isArray(o)) {
+        for (const x of o) visit(x, depth + 1);
+        return;
+      }
+      const li = o.listItemViewModel;
+      if (li) {
+        const runs = li.title?.commandRuns || [];
+        const be = runs.map((r) => r?.onTap?.innertubeCommand?.browseEndpoint).find(Boolean)
+          || li.leadingAccessory?.avatarViewModel?.endpoint?.innertubeCommand?.browseEndpoint
+          || li.rendererContext?.commandContext?.onTap?.innertubeCommand?.browseEndpoint;
+        const id = be?.browseId || '';
+        if (id && id.startsWith('UC') && !seen.has(id)) {
+          seen.add(id);
+          const sub = (li.subtitle?.content || '').replace(/[\u200e\u2068\u2069]/g, '').trim();
+          const parts = sub.split(/\s*[•·]\s*/);
+          const handle = parts.find((x) => x.startsWith('@')) || '';
+          const subs = (parts.find((x) => /subscriber/i.test(x)) || '').replace(/\s*subscribers?$/i, '').trim();
+          const avatarEndpoint = li.leadingAccessory?.avatarViewModel?.endpoint?.innertubeCommand?.browseEndpoint;
+          out.push({
+            id,
+            name: li.title?.content || '',
+            handle,
+            url: avatarEndpoint?.canonicalBaseUrl || be?.canonicalBaseUrl || `/channel/${id}`,
+            subscribers: subs,
+            iconUrl: li.leadingAccessory?.avatarViewModel?.image?.sources?.[0]?.url || '',
+            verified: hasVerifiedBadge(li.title) || / Verified /.test(li.rendererContext?.accessibilityContext?.label || ''),
+          });
+        }
+        return;
+      }
+      for (const k of Object.keys(o)) {
+        if (k === 'clickTrackingParams' || k === 'trackingParams' || k === 'loggingDirectives') continue;
+        visit(o[k], depth + 1);
+      }
+    };
+    visit(node, 0);
+    return out;
+  }
+
+  function applyCollaborators(result, node, combinedName = '') {
+    const collabs = parseCollaborators(node);
+    if (collabs.length < 2) return false;
+    const main = collabs[0];
+    result.collaborators = collabs;
+    result.author = {
+      id: main.id,
+      name: combinedName || collabs.map((c) => c.name).join(', '),
+      subscribers: main.subscribers || result.author?.subscribers || '',
+      iconUrl: main.iconUrl || result.author?.iconUrl || '',
+      verified: main.verified || !!result.author?.verified,
+      url: main.url,
+    };
+    return true;
+  }
+
   function findKey(node, key) {
     if (!node || typeof node !== 'object') return null;
     if (node[key]) return node[key];
@@ -329,6 +389,9 @@ import { getTextFromObject, getAttributedText, parseSuccinctVideo, parseSuccinct
                   if (owner.thumbnail?.thumbnails?.length) {
                     result.author.iconUrl = owner.thumbnail.thumbnails[0].url;
                   }
+                  if (!owner.navigationEndpoint?.browseEndpoint) {
+                    applyCollaborators(result, owner, result.author.name);
+                  }
                 }
               } else {
                 const suggestion = extractSuggestionItem(item);
@@ -391,7 +454,9 @@ import { getTextFromObject, getAttributedText, parseSuccinctVideo, parseSuccinct
               }
               if (item.compactifyVideoActionBarViewModel?.channelBar?.compactChannelBarViewModel) {
                 const hdr = item.compactifyVideoActionBarViewModel.channelBar.compactChannelBarViewModel.channelBarHeader?.channelBarHeaderViewModel;
-                if (hdr) {
+                if (hdr && (hdr.avatar?.avatarStackViewModel || !hdr.onTap?.innertubeCommand?.browseEndpoint) &&
+                  applyCollaborators(result, item.compactifyVideoActionBarViewModel.channelBar.compactChannelBarViewModel, hdr.title || '')) {
+                } else if (hdr) {
                   const be = hdr.onTap?.innertubeCommand?.browseEndpoint;
                   result.author = {
                     id: be?.browseId || result.author.id || '',

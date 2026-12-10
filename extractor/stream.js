@@ -330,7 +330,7 @@ function parseInnertubeResult(data, videoId, usedClient, decipherFn = null, poTo
   return result;
 }
 
-function parseSabrResult(raw, videoId, client, poToken = '', decipherFn = null, clientConfig = null) {
+function parseSabrResult(raw, videoId, client, poToken = '', decipherFn = null, clientConfig = null, visitorDataOverride = '') {
   const result = buildEmptyResult(videoId);
   result.usedClient = 'SABR';
   result.playabilityStatus = raw?.playabilityStatus?.status || 'OK';
@@ -363,7 +363,7 @@ function parseSabrResult(raw, videoId, client, poToken = '', decipherFn = null, 
     videoId,
     sabrUrl,
     proxyUrl: '/api/v1/proxy/sabr',
-    visitorData: client.visitorData || raw?.responseContext?.visitorData || '',
+    visitorData: visitorDataOverride || client.visitorData || raw?.responseContext?.visitorData || '',
     ustreamerConfig,
     poToken,
     clientName: cName,
@@ -493,9 +493,10 @@ export async function extractJsClient(client, videoId, clientKey, trySabr) {
     };
   }
 
+  const potVisitorData = mwebCompat?.visitorData || client.visitorData || '';
   let cyn = null;
   try {
-    cyn = await mintCynTokens(videoId, (mwebCompat?.visitorData || client.visitorData || ''), {
+    cyn = await mintCynTokens(videoId, potVisitorData, {
       clientKey: isTvSimply ? 'tv_simply' : (isTv ? 'tv' : targetKey),
                               clientVersion: mwebCompat?.clientVersion || clientConfig.clientVersion,
                               userAgent: mwebCompat?.userAgent || userAgent
@@ -519,7 +520,7 @@ export async function extractJsClient(client, videoId, clientKey, trySabr) {
   const upcoming = parseUpcoming(raw, videoId, clientConfig.clientName);
   if (upcoming) return upcoming;
 
-  const streamPoToken = targetKey === 'mweb' ? (playerPoToken || sabrPoToken) : (sabrPoToken || playerPoToken);
+  const streamPoToken = sabrPoToken || playerPoToken;
   const decipherFn = (fmt, addPot = true) => {
     let u = decipherStream(targetKey, player.code, fmt, streamPoToken, targetKey, addPot);
     if (mwebCompat?.clientVersion && u) u = u.replace(/([?&]cver=)[^&]*/, `$1${mwebCompat.clientVersion}`);
@@ -537,7 +538,9 @@ export async function extractJsClient(client, videoId, clientKey, trySabr) {
   }
 
   if (trySabr && !isTvSimply && raw?.streamingData?.serverAbrStreamingUrl && !raw?.videoDetails?.isLive) {
-    const sabrResult = parseSabrResult(raw, videoId, client, sabrPoToken, decipherFn, clientConfig);
+    const sabrResult = parseSabrResult(raw, videoId, client, sabrPoToken, decipherFn,
+      mwebCompat ? { ...clientConfig, clientVersion: mwebCompat.clientVersion, userAgent: mwebCompat.userAgent } : clientConfig,
+      potVisitorData);
     if (sabrResult && sabrResult.isPlayable && (sabrResult.videoStreams.length || sabrResult.audioStreams.length)) {
       return sabrResult;
     }

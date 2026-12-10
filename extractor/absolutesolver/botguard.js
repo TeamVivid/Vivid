@@ -256,7 +256,7 @@ async function mintCynTokens0(videoId = '', visitorData = '', options = {}) {
 
   const forceRefresh = options.forceRefresh || options.bypassCache;
   const cookieHeader = getCookieHeader() || process.env.YT_COOKIE_HEADER || '';
-  const cacheKey = `cyn_tokens_${clientKey}_${videoId}_${visitorData || 'none'}${cookieHeader ? '_auth' : ''}`;
+  const cacheKey = `cyn_tokens_v2_${clientKey}_${videoId}_${visitorData || 'none'}${cookieHeader ? '_auth' : ''}`;
   const cached = await getCachedItem(cacheKey);
 
   if (!forceRefresh && cached && cached.expiresAt && Date.now() < cached.expiresAt) {
@@ -357,7 +357,8 @@ async function mintCynTokens0(videoId = '', visitorData = '', options = {}) {
     dom.window.innerWidth = 1920;
     dom.window.innerHeight = 1080;
     dom.window.devicePixelRatio = 1.0;
-  } else {
+  }
+  {
     const createGlMock = () => {
       const gl = {
         getExtension(ext) {
@@ -666,8 +667,10 @@ async function mintCynTokens0(videoId = '', visitorData = '', options = {}) {
         connectionInfo: 'h2'
       })
     };
-    globalThis.chrome = chromeMock;
-    dom.window.chrome = chromeMock;
+    if (!isTv) {
+      globalThis.chrome = chromeMock;
+      dom.window.chrome = chromeMock;
+    }
 
     const screenMock = {
       width: 1920,
@@ -685,10 +688,22 @@ async function mintCynTokens0(videoId = '', visitorData = '', options = {}) {
       Object.defineProperty(dom.window, 'screen', { value: screenMock, configurable: true, writable: true });
     } catch {}
 
-    dom.window.innerWidth = 1920;
-    dom.window.innerHeight = 919;
-    dom.window.outerWidth = 1920;
-    dom.window.outerHeight = 1040;
+    if (isTv) {
+      const tvScreen = { width: 1920, height: 1080, availWidth: 1920, availHeight: 1080, colorDepth: 24, pixelDepth: 24, orientation: { type: 'landscape-primary', angle: 0 } };
+      try {
+        Object.defineProperty(globalThis, 'screen', { value: tvScreen, configurable: true, writable: true });
+        Object.defineProperty(dom.window, 'screen', { value: tvScreen, configurable: true, writable: true });
+      } catch {}
+      dom.window.innerWidth = 1920;
+      dom.window.innerHeight = 1080;
+      dom.window.outerWidth = 1920;
+      dom.window.outerHeight = 1080;
+    } else {
+      dom.window.innerWidth = 1920;
+      dom.window.innerHeight = 919;
+      dom.window.outerWidth = 1920;
+      dom.window.outerHeight = 1040;
+    }
     dom.window.devicePixelRatio = 1.0;
   }
 
@@ -773,11 +788,32 @@ async function mintCynTokens0(videoId = '', visitorData = '', options = {}) {
     const itRes = await fetch(`${origin}/api/jnn/v1/GenerateIT`, itFetchArgs);
     if (!itRes.ok) throw new Error(`GenerateIT failed: ${itRes.status}`);
     const itData = await itRes.json();
-    const integrityToken = itData[0] || itData[3];
+    if (process.env.VIVID_DEBUG_BG) {
+      console.error('[BG-DEBUG]', JSON.stringify({ clientKey, requestKey, hash: challenge.interpreterHash, globalName: challenge.globalName, bgLen: String(botguardResponse).length, it: itData.map((x) => (typeof x === 'string' ? x.slice(0, 16) + '…(' + x.length + ')' : x)) }));
+    }
+    const integrityToken = itData[0];
     const ttl = Number(itData[1] || 43200);
 
-    if (!webPoSignalOutput[0]) {
-      throw new Error('WebPoSignal minter factory not produced');
+    if (!integrityToken || !webPoSignalOutput[0]) {
+      const fallback = typeof itData[3] === 'string' ? itData[3] : '';
+      if (!fallback) {
+        throw new Error(integrityToken ? 'WebPoSignal minter factory not produced' : 'BotGuard attestation rejected (no integrity token)');
+      }
+      const fbResult = {
+        playerCynToken: fallback,
+        sabrCynToken: fallback,
+        cynToken: fallback,
+        gvsCynToken: fallback,
+        poToken: fallback,
+        gvsPoToken: fallback,
+        sabrPoToken: fallback,
+        ttl: 300,
+        integrityToken: null,
+        fallback: true,
+        expiresAt: Date.now() + 300 * 1000
+      };
+      await setCachedItem(cacheKey, fbResult, 300 * 1000);
+      return fbResult;
     }
 
     const getMinter = webPoSignalOutput[0];
@@ -786,34 +822,13 @@ async function mintCynTokens0(videoId = '', visitorData = '', options = {}) {
     let playerCynToken = '';
     let sabrCynToken = '';
 
-    if (clientKey === 'web') {
-      const playerBytes = await minter(new TextEncoder().encode(visitorData || ''));
-      playerCynToken = u8ToBase64(playerBytes, true);
-      const gvsTarget = videoId || visitorData || '';
-      const gvsBytes = await minter(new TextEncoder().encode(gvsTarget));
-      sabrCynToken = u8ToBase64(gvsBytes, true);
-    } else if (clientKey === 'mweb') {
-      const playerBytes = await minter(new TextEncoder().encode(videoId || ''));
-      playerCynToken = u8ToBase64(playerBytes, true);
-      sabrCynToken = playerCynToken;
-      if (visitorData) {
-        const gvsBytes = await minter(new TextEncoder().encode(visitorData));
-        sabrCynToken = u8ToBase64(gvsBytes, true);
-      }
-    } else if (isTv) {
-      const tvBytes = await minter(new TextEncoder().encode(visitorData || ''));
-      playerCynToken = u8ToBase64(tvBytes, true);
-      const gvsTarget = videoId || visitorData || '';
-      const gvsBytes = await minter(new TextEncoder().encode(gvsTarget));
+    const playerBytes = await minter(new TextEncoder().encode(videoId || visitorData || ''));
+    playerCynToken = u8ToBase64(playerBytes, true);
+    if (visitorData && visitorData !== videoId) {
+      const gvsBytes = await minter(new TextEncoder().encode(visitorData));
       sabrCynToken = u8ToBase64(gvsBytes, true);
     } else {
-      const playerBytes = await minter(new TextEncoder().encode(videoId || ''));
-      playerCynToken = u8ToBase64(playerBytes, true);
       sabrCynToken = playerCynToken;
-      if (visitorData) {
-        const gvsBytes = await minter(new TextEncoder().encode(visitorData));
-        sabrCynToken = u8ToBase64(gvsBytes, true);
-      }
     }
 
     const result = {

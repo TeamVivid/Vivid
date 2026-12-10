@@ -217,6 +217,216 @@ export function findUrlCtor(p) {
   return null;
 }
 
+
+export function findStringTable(src) {
+  const re = /([\w$.]+)=(['"])((?:(?!\2)[^\\]|\\.)*)\2\.split\((['"])(.{1,3}?)\4\)/g;
+  let best = null;
+  let m;
+  while ((m = re.exec(src))) {
+    if (!best || m[3].length > best.raw.length) {
+      best = { name: m[1], raw: m[3], quote: m[2], delim: m[5] };
+    }
+  }
+  if (!best || best.raw.length < 2000) return null;
+  return best;
+}
+
+function escRe(s) {
+  return s.replace(/[$.\\^*+?()[\]{}|]/g, '\\$&');
+}
+
+function enclosingFunction(src, pos) {
+  const head = src.slice(Math.max(0, pos - 200000), pos);
+  const re = /(?:^|[;,\n{}\s])((?:[\w$]+\.)*[\w$]+)=function\(([^)]*)\)\{|function ([\w$]+)\(([^)]*)\)\{/g;
+  let last = null;
+  let m;
+  while ((m = re.exec(head))) last = m;
+  if (!last) return null;
+  return {
+    name: last[1] || last[3],
+    params: (last[2] ?? last[4]).split(',').map((x) => x.trim()).filter(Boolean),
+    bodyStart: Math.max(0, pos - 200000) + last.index + last[0].length
+  };
+}
+
+function enclosingIfCondition(src, start, pos) {
+  const seg = src.slice(start, pos);
+  const idxs = [];
+  const re = /if\(/g;
+  let m;
+  while ((m = re.exec(seg))) idxs.push(m.index);
+  for (let i = idxs.length - 1; i >= 0; i--) {
+    let depth = 0;
+    let j = idxs[i] + 2;
+    for (; j < seg.length; j++) {
+      const ch = seg[j];
+      if (ch === '(') depth++;
+      else if (ch === ')') {
+        depth--;
+        if (depth === 0) break;
+      }
+    }
+    if (seg[j + 1] !== '{') continue;
+    let bd = 0;
+    for (let q = j + 1; q < seg.length; q++) {
+      if (seg[q] === '{') bd++;
+      else if (seg[q] === '}') bd--;
+    }
+    if (bd > 0) return seg.slice(idxs[i] + 3, j);
+  }
+  return null;
+}
+
+export function findXorUrlBuilder(p) {
+  const src = p.src;
+  const tbl = findStringTable(src);
+  if (!tbl) return null;
+  let T;
+  try {
+    T = p.ev(tbl.name);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(T) && !(T && typeof T.length === 'number')) return null;
+  T = Array.from(T);
+  const iAlr = T.indexOf('alr');
+  const iYes = T.indexOf('yes');
+  const iSet = T.indexOf('set');
+  if (iAlr < 0 || iYes < 0) return null;
+
+  const tn = escRe(tbl.name);
+  const ref = (k) => `${tn}\\[(?:${k}\\^)?(\\d+)\\]`;
+  const re = new RegExp(
+    `([\\w$]+)=new ([\\w$.]+)\\(([\\w$]+),!0\\);\\1\\[${tn}\\[([\\w$]+)\\^(\\d+)\\]\\]\\(${ref('\\4')},${ref('\\4')}\\)`,
+    'g'
+  );
+  let m;
+  while ((m = re.exec(src))) {
+    const k = iAlr ^ +m[6];
+    if ((iYes ^ +m[7]) !== k) continue;
+    if (iSet >= 0 && (iSet ^ +m[5]) !== k) continue;
+    const fnInfo = enclosingFunction(src, m.index);
+    if (!fnInfo) continue;
+    const kVar = m[4];
+    const urlVar = m[3];
+    const kDecl = src.slice(fnInfo.bodyStart, fnInfo.bodyStart + 200)
+      .match(new RegExp(`var ${escRe(kVar)}=([\\w$]+)\\^([\\w$]+)`));
+    if (!kDecl) continue;
+    const after = src.slice(m.index + m[0].length, m.index + m[0].length + 300);
+    const call = after.match(/^;if\(([\w$]+)\)(?:var [\w$]+=)?[\w$.]+\([^,()]+,[^,()]+,([\w$]+),\1,/);
+    const params = fnInfo.params;
+    const posUrl = params.indexOf(urlVar);
+    const posS = call ? params.indexOf(call[1]) : posUrl + 2;
+    const posSp = call ? params.indexOf(call[2]) : posUrl + 1;
+    const posA = params.indexOf(kDecl[2]);
+    const posB = params.indexOf(kDecl[1]);
+    if (posUrl < 0 || posA < 0 || posB < 0 || posS < 0 || posSp < 0) continue;
+
+    let fn;
+    try {
+      fn = p.ev(fnInfo.name);
+    } catch {
+      continue;
+    }
+    if (typeof fn !== 'function') continue;
+
+    const mk = (a, url, sp, s) => {
+      const args = new Array(params.length).fill(undefined);
+      args[posA] = a;
+      args[posB] = k ^ a;
+      args[posUrl] = url;
+      args[posSp] = sp;
+      args[posS] = s;
+      return callIn(p.ctx, fn, undefined, args, 3000);
+    };
+
+    const testUrl = 'https://rr1---sn-aigl6nek.googlevideo.com/videoplayback?expire=1&n=rL0MPqw_EDnWQ09-&c=WEB';
+    const isGood = (r) => r && typeof r === 'object' && typeof r.get === 'function' &&
+      (() => {
+        try {
+          const n = r.get('n');
+          return typeof n === 'string' && n && n !== 'rL0MPqw_EDnWQ09-' && /^[\w-]+$/.test(n);
+        } catch {
+          return false;
+        }
+      })();
+
+    const candidates = [];
+    const cond = enclosingIfCondition(src, fnInfo.bodyStart, m.index);
+    if (cond) {
+      try {
+        const test = new Function(kDecl[2], `return (${cond});`);
+        for (let a = 0; a < 4096; a++) {
+          try {
+            if (test(a)) candidates.push(a);
+          } catch {}
+          if (candidates.length >= 8) break;
+        }
+      } catch {}
+    }
+    if (!candidates.length) for (let a = 0; a < 512; a++) candidates.push(a);
+
+    for (const a of candidates) {
+      let r;
+      try {
+        r = mk(a, testUrl, '', '');
+      } catch {
+        continue;
+      }
+      if (!isGood(r)) continue;
+      const build = (url, sp, s) => mk(a, url, sp || '', s || '');
+      build.info = `${fnInfo.name}(${a}, ${k ^ a}, url, sp, s) [table ${tbl.name}]`;
+      return build;
+    }
+  }
+  return null;
+}
+
+function makeBuilderEngine(builder) {
+  const N_PROBE_URL = 'https://rr1---sn-aigl6nek.googlevideo.com/videoplayback?expire=1';
+  const getN = () => {
+    const dec = (v) => {
+      const r = builder(`${N_PROBE_URL}&n=${encodeURIComponent(v)}`, '', '');
+      const out = r.get('n');
+      if (typeof out !== 'string' || !out) throw new Error('n-function returned nothing for ' + v);
+      return decodeURIComponent(out);
+    };
+    dec.info = builder.info;
+    return dec;
+  };
+  const getSig = () => {
+    const dec = (s) => {
+      const r = builder(N_PROBE_URL, 'sig', s);
+      const out = r.get('sig');
+      if (typeof out !== 'string' || !out) throw new Error('sig-function returned nothing');
+      return decodeURIComponent(out);
+    };
+    dec.info = builder.info;
+    return dec;
+  };
+  const decipher = (rawUrl, sp, s) => {
+    const spKey = sp || 'signature';
+    const r = builder(rawUrl, s ? spKey : '', s || '');
+    const u = new URL(rawUrl);
+    if (s) {
+      const sig = r.get(spKey);
+      if (sig) u.searchParams.set(spKey, decodeURIComponent(sig));
+    }
+    if (u.searchParams.get('n')) {
+      const n = r.get('n');
+      if (n) u.searchParams.set('n', decodeURIComponent(n));
+    } else {
+      const pm = u.pathname.match(/\/n\/([^/]+)/);
+      if (pm) {
+        const n = getN()(decodeURIComponent(pm[1]));
+        u.pathname = u.pathname.replace('/n/' + pm[1], '/n/' + encodeURIComponent(n));
+      }
+    }
+    return u.toString();
+  };
+  return { getN, getSig, decipher };
+}
+
 export function decipherWithUrlCtor(urlCtorFn, rawUrl, sp, s) {
   const urlCtor = urlCtorFn(rawUrl, sp || '', s || '');
   const proto = Object.getPrototypeOf(urlCtor);
@@ -297,11 +507,46 @@ export function getSignatureTimestamp(playerCode) {
   return 19800;
 }
 
-export function getPlayerEngine(playerKey, playerCode) {
+export function getPlayerEngine(playerKeyIn, playerCode) {
+  const playerKey = `${playerKeyIn}:${playerCode.length}:${crypto.createHash('sha1').update(playerCode).digest('hex').slice(0, 16)}`;
   let engine = playerCache.get(playerKey);
   if (engine) return engine;
 
   const player = loadPlayer(playerCode);
+
+  let builder = null;
+  try {
+    builder = findXorUrlBuilder(player);
+  } catch {}
+  if (builder) {
+    const be = makeBuilderEngine(builder);
+    let sigDec = null;
+    let nDec = null;
+    engine = {
+      player,
+      urlCtor: null,
+      builder,
+      getSig: () => (sigDec ||= be.getSig()),
+      getN: () => (nDec ||= be.getN()),
+      sts: getSignatureTimestamp(playerCode),
+      decipher(urlOrCipher) {
+        const isCipher = urlOrCipher.includes('&url=') || urlOrCipher.startsWith('s=') || urlOrCipher.startsWith('url=');
+        const c = isCipher ? parseCipher(urlOrCipher) : { url: urlOrCipher, s: null, sp: null };
+        let out = be.decipher(c.url, c.sp, c.s);
+        const u = new URL(out);
+        const cc = u.searchParams.get('c');
+        if (cc && !u.searchParams.get('cver')) {
+          const ver = resolveClientVersion(cc);
+          if (ver) u.searchParams.set('cver', ver);
+          out = u.toString();
+        }
+        return out;
+      }
+    };
+    playerCache.set(playerKey, engine);
+    return engine;
+  }
+
   const urlCtor = findUrlCtor(player);
   let sigDec = null;
   let nDec = null;

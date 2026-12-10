@@ -193,7 +193,7 @@ function clientInfo(visitor, clientName = 'ANDROID_VR', clientVersion = '1.73.21
   if (clientName === 'TVHTML5' || clientName === 'TV') {
     return concat([
       pbStr(1, 'en_US'),
-      pbInt(16, 31),
+      pbInt(16, 7),
       pbStr(17, clientVersion || '7.20261014.18.00'),
       pbStr(12, 'Sony'),
       pbStr(13, 'Sony_ATV_sdm845_13140765'),
@@ -204,7 +204,7 @@ function clientInfo(visitor, clientName = 'ANDROID_VR', clientVersion = '1.73.21
   if (clientName === 'TVHTML5_SIMPLY') {
     return concat([
       pbStr(1, 'en_US'),
-      pbInt(16, 74),
+      pbInt(16, 75),
       pbStr(17, clientVersion || '1.0'),
       pbStr(12, 'Sony'),
       pbStr(13, 'PlayStation 4'),

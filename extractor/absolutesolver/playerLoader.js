@@ -29,68 +29,80 @@ const CLIENT_PAGES = {
   }
 };
 
-export async function discoverPlayerJsPath(clientKey = 'mweb', userAgent = null) {
-  const cfg = CLIENT_PAGES[clientKey] || CLIENT_PAGES.mweb;
-  const ua = userAgent || cfg.defaultUa;
+const SOLVER_VARIANTS = [
+  'player_ias_tcl.vflset/en_US/base.js',
+  'tv-player-ias-tcl.vflset/tv-player-ias-tcl.js',
+  'player-plasma-ias-phone-tcl-en_US.vflset/base.js'
+];
+
+let playerIdCache = null;
+
+async function discoverPlayerId(clientKey = 'web', userAgent = null) {
+  if (playerIdCache && playerIdCache.expires > Date.now()) return playerIdCache.id;
   const agent = getProxyAgent();
+  const pages = [
+    ['https://www.youtube.com/iframe_api', CLIENT_PAGES.web.defaultUa],
+    [(CLIENT_PAGES[clientKey] || CLIENT_PAGES.web).pageUrl, userAgent || (CLIENT_PAGES[clientKey] || CLIENT_PAGES.web).defaultUa],
+    ['https://www.youtube.com/', CLIENT_PAGES.web.defaultUa]
+  ];
+  for (const [url, ua] of pages) {
+    try {
+      const args = { headers: { 'User-Agent': ua, 'Accept-Language': 'en' } };
+      if (agent) args.agent = agent;
+      const res = await fetch(url, args);
+      if (!res.ok) continue;
+      const txt = (await res.text()).replace(/\\\//g, '/');
+      const m = txt.match(/\/s\/player\/([0-9a-zA-Z_-]{6,})\//);
+      if (m) {
+        playerIdCache = { id: m[1], expires: Date.now() + 30 * 60 * 1000 };
+        return m[1];
+      }
+    } catch {}
+  }
+  return null;
+}
 
-  const fetchArgs = {
-    headers: {
-      'User-Agent': ua,
-      'Accept-Language': 'en'
-    }
-  };
-  if (agent) fetchArgs.agent = agent;
-
-  try {
-    const res = await fetch(cfg.pageUrl, fetchArgs);
-    if (!res.ok) return cfg.defaultPath;
-    const html = await res.text();
-    const m = html.match(/"(?:PLAYER_JS_URL|jsUrl)":\s*"([^"]+)"/) || html.match(/<script\s+src="([^"]*(?:player|base)[^"]*\.js)"/);
-    if (m) {
-      return m[1].replace(/\\/g, '');
-    }
-  } catch {}
-
-  return cfg.defaultPath;
+export async function discoverPlayerJsPath(clientKey = 'mweb', userAgent = null) {
+  const id = await discoverPlayerId(clientKey, userAgent);
+  if (id) return `/s/player/${id}/${SOLVER_VARIANTS[0]}`;
+  return (CLIENT_PAGES[clientKey] || CLIENT_PAGES.mweb).defaultPath;
 }
 
 export async function getPlayerCode(clientKey = 'mweb', userAgent = null) {
-  const cacheKey = `player_code_${clientKey}`;
+  const id = await discoverPlayerId(clientKey, userAgent);
+  const cacheKey = `player_code_${id || clientKey}`;
   const cached = playerCache.get(cacheKey);
   if (cached && cached.expires > Date.now()) return cached.result;
 
   if (!inflight.has(cacheKey)) {
-    inflight.set(cacheKey, loadPlayerCode(clientKey, userAgent, cacheKey).finally(() => inflight.delete(cacheKey)));
+    inflight.set(cacheKey, loadPlayerCode(id, clientKey, userAgent, cacheKey).finally(() => inflight.delete(cacheKey)));
   }
   return inflight.get(cacheKey);
 }
 
-async function loadPlayerCode(clientKey, userAgent, cacheKey) {
-  const jsPath = await discoverPlayerJsPath(clientKey, userAgent);
-  const fullUrl = jsPath.startsWith('http') ? jsPath : `https://www.youtube.com${jsPath}`;
+async function loadPlayerCode(id, clientKey, userAgent, cacheKey) {
+  const paths = id
+    ? SOLVER_VARIANTS.map((v) => `/s/player/${id}/${v}`)
+    : [(CLIENT_PAGES[clientKey] || CLIENT_PAGES.mweb).defaultPath];
   const agent = getProxyAgent();
-  const fetchArgs = {
-    headers: {
-      'User-Agent': userAgent || CLIENT_PAGES[clientKey]?.defaultUa || 'Mozilla/5.0'
+  let lastErr = null;
+  for (const jsPath of paths) {
+    const fullUrl = jsPath.startsWith('http') ? jsPath : `https://www.youtube.com${jsPath}`;
+    const fetchArgs = { headers: { 'User-Agent': CLIENT_PAGES.web.defaultUa } };
+    if (agent) fetchArgs.agent = agent;
+    try {
+      const res = await fetch(fullUrl, fetchArgs);
+      if (!res.ok) throw new Error(`Fetch player js failed (${res.status}): ${fullUrl}`);
+      const code = await res.text();
+      const sts = getSignatureTimestamp(code);
+      const result = { code, url: fullUrl, path: jsPath, sts, playerId: id };
+      playerCache.set(cacheKey, { result, expires: Date.now() + PLAYER_TTL });
+      return result;
+    } catch (e) {
+      lastErr = e;
     }
-  };
-  if (agent) fetchArgs.agent = agent;
-
-  const res = await fetch(fullUrl, fetchArgs);
-  if (!res.ok) throw new Error(`Fetch player js failed (${res.status}): ${fullUrl}`);
-  const code = await res.text();
-  const sts = getSignatureTimestamp(code);
-
-  const result = {
-    code,
-    url: fullUrl,
-    path: jsPath,
-    sts
-  };
-
-  playerCache.set(cacheKey, { result, expires: Date.now() + PLAYER_TTL });
-  return result;
+  }
+  throw lastErr || new Error('Could not load player js');
 }
 
 export async function decipherFormat(clientKey, fmt, cynToken = null, clientVersion = null) {

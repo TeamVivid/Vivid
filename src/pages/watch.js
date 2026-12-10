@@ -435,7 +435,9 @@ export async function renderWatch(app, params) {
                 <img src="${proxyImageUrl(detailObj.author.iconUrl || '')}" alt="">
               </a>
               <div>
-                <a href="#/channel/${detailObj.author.id}" class="watch-channel-name">${escapeHtml(detailObj.author.name || '')}${verifiedBadge(detailObj.author.verified)}</a>
+                ${detailObj.collaborators?.length > 1
+                  ? `<div class="watch-channel-name">${detailObj.collaborators.map(c => `<a href="#/channel/${encodeURIComponent(c.id)}" class="watch-channel-name" title="${escapeHtml(c.subscribers ? `${c.name} · ${c.subscribers}` : c.name)}">${escapeHtml(c.name)}${verifiedBadge(c.verified)}</a>`).join(', ')}</div>`
+                  : `<a href="#/channel/${detailObj.author.id}" class="watch-channel-name">${escapeHtml(detailObj.author.name || '')}${verifiedBadge(detailObj.author.verified)}</a>`}
                 ${detailObj.author.subscribers ? `<div class="watch-channel-subs">${escapeHtml(detailObj.author.subscribers)}</div>` : ''}
               </div>
               <button id="watch-sub-btn" class="sub-btn watch-sub-btn">Subscribe</button>

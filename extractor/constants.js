@@ -129,7 +129,7 @@ export const WEB_REMIX = {
 
 export const TVHTML5 = {
   clientName: 'TVHTML5',
-  clientId: '31',
+  clientId: '7',
   clientVersion: '7.20261014.18.00',
   userAgent: 'Mozilla/5.0 (Linux arm64-v8a; Android 10) Cobalt/25.lts.30.1034958-gold (unlike Gecko) v8/8.8.278.17-jit gles Starboard/15, Sony_ATV_sdm845_13140765/52.1.C.0.268 (KDDI, SOV38) com.google.android.youtube.tv/5.30.301',
   origin: 'https://www.youtube.com',
@@ -141,7 +141,7 @@ export const TVHTML5 = {
 
 export const TVHTML5_SIMPLY = {
   clientName: 'TVHTML5_SIMPLY',
-  clientId: '74',
+  clientId: '75',
   clientVersion: '1.0',
   userAgent: 'Mozilla/5.0 (PlayStation 4 5.55) AppleWebKit/601.2 (KHTML, like Gecko)',
   origin: 'https://www.youtube.com',
