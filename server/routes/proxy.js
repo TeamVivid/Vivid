@@ -556,11 +556,10 @@ router.post('/sabr', rawParser, async (req, res) => {
       headers['sec-ch-ua'] = '"Not A(Brand";v="99", "Chromium";v="154"';
       headers['sec-ch-ua-mobile'] = '?0';
       headers['sec-ch-ua-platform'] = '"Linux"';
-    } else {
-      const visitorId = req.headers['x-goog-visitor-id'] || req.query.visitor_data;
-      if (visitorId) {
-        headers['X-Goog-Visitor-Id'] = visitorId;
-      }
+    }
+    const visitorId = req.headers['x-goog-visitor-id'] || req.query.visitor_data;
+    if (visitorId) {
+      headers['X-Goog-Visitor-Id'] = visitorId;
     }
 
     if (req.headers.cookie) {

@@ -182,6 +182,7 @@ function clientInfo(visitor, clientName = 'ANDROID_VR', clientVersion = '1.73.21
   if (clientName === 'MWEB') {
     return concat([
       pbStr(1, 'en_US'),
+      visitor ? pbStr(14, visitor) : new Uint8Array(0),
       pbInt(16, 2),
       pbStr(17, clientVersion || '2.20261016.01.00'),
       pbStr(12, 'google'),
@@ -193,6 +194,7 @@ function clientInfo(visitor, clientName = 'ANDROID_VR', clientVersion = '1.73.21
   if (clientName === 'TVHTML5' || clientName === 'TV') {
     return concat([
       pbStr(1, 'en_US'),
+      visitor ? pbStr(14, visitor) : new Uint8Array(0),
       pbInt(16, 7),
       pbStr(17, clientVersion || '7.20261014.18.00'),
       pbStr(12, 'Sony'),
@@ -204,6 +206,7 @@ function clientInfo(visitor, clientName = 'ANDROID_VR', clientVersion = '1.73.21
   if (clientName === 'TVHTML5_SIMPLY') {
     return concat([
       pbStr(1, 'en_US'),
+      visitor ? pbStr(14, visitor) : new Uint8Array(0),
       pbInt(16, 75),
       pbStr(17, clientVersion || '1.0'),
       pbStr(12, 'Sony'),
@@ -215,6 +218,7 @@ function clientInfo(visitor, clientName = 'ANDROID_VR', clientVersion = '1.73.21
   if (clientName === 'WEB') {
     return concat([
       pbStr(1, 'en_US'),
+      visitor ? pbStr(14, visitor) : new Uint8Array(0),
       pbInt(16, 1),
       pbStr(17, clientVersion || '2.20261016.01.00'),
       pbStr(18, 'X11'),
@@ -498,7 +502,7 @@ export class SabrMediaSourcePlayer {
         const reqUrl = `${this.sabrUrl}${sep}rn=${this.rounds++}${cpnParam}${cverParam}`;
 
         const fetchHeaders = { 'Content-Type': 'application/x-protobuf' };
-        if (this.clientName !== 'WEB' && this.visitor) {
+        if (this.visitor) {
           fetchHeaders['X-Goog-Visitor-Id'] = this.visitor;
         }
         if (this.userAgent) fetchHeaders['X-Client-User-Agent'] = this.userAgent;
@@ -544,8 +548,13 @@ export class SabrMediaSourcePlayer {
           throw new Error('SABR session expired');
         }
         const hasBufferedMedia = Object.values(this.tracks).some(t => t.endMs > 0);
+        if (result.protection === 1) this.protectionFails = 0;
         if (result.protection === 2 || result.protection === 3) {
-          console.log(`[SABR] STREAM_PROTECTION_STATUS=${result.protection}, refreshing PO token...`);
+          this.protectionFails = (this.protectionFails || 0) + 1;
+          console.log(`[SABR] STREAM_PROTECTION_STATUS=${result.protection}, refreshing PO token... (${this.protectionFails}/6)`);
+          if (this.protectionFails > 6) {
+            return this.fail(Object.assign(new Error('PO token keeps getting rejected (STREAM_PROTECTION_STATUS)'), { fatal: true }));
+          }
           if (result.backoffMs > 0) {
             await new Promise(r => setTimeout(r, Math.min(result.backoffMs, 5000)));
           }
@@ -1088,7 +1097,10 @@ export class SabrDownloader {
         this.sabrUrl = redirectUrl;
       }
 
+      if (protection === 1) this.protectionFails = 0;
       if (protection === 2 || protection === 3) {
+        this.protectionFails = (this.protectionFails || 0) + 1;
+        if (this.protectionFails > 6) throw new Error('PO token keeps getting rejected (STREAM_PROTECTION_STATUS)');
         await this.renewPoToken();
       }
 
