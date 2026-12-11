@@ -16,11 +16,9 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-
 import { SEGMENT_RETRIES, isValidFmp4Segment, corruptError } from './segmentCheck.js';
 
 const AHEAD_S = 30;
-const BEHIND_S = 30;
 const CHUNK_BYTES = 1024 * 1024;
 const PROBE_BYTES = 512 * 1024;
 const MARGIN_S = 0.25;
@@ -139,7 +137,7 @@ export class DashMediaSourcePlayer {
     } catch (e) {
       if (e.name !== 'QuotaExceededError') return;
       t.queue.unshift(next);
-      const cutoff = this.video.currentTime - BEHIND_S;
+      const cutoff = this.video.currentTime - 5;
       if (cutoff > 0) {
         try {
           t.sb.remove(0, cutoff);
@@ -210,6 +208,7 @@ export class DashMediaSourcePlayer {
 
   async tick() {
     if (this.destroyed) return;
+    this.tracks.forEach(t => this.pump(t));
     await Promise.all(this.tracks.map(t => this.fill(t, this.video.currentTime)));
     const done = this.tracks.every(t => this.has(t, t.segs[t.segs.length - 1]));
     if (done && this.mediaSource.readyState === 'open' && !this.tracks.some(t => t.sb.updating || t.queue.length)) {

@@ -16,7 +16,6 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-
 const UMP_MEDIA_HEADER = 20;
 const UMP_MEDIA = 21;
 const UMP_MEDIA_END = 22;
@@ -221,7 +220,8 @@ function clientInfo(visitor, clientName = 'ANDROID_VR', clientVersion = '1.73.21
       visitor ? pbStr(14, visitor) : new Uint8Array(0),
       pbInt(16, 1),
       pbStr(17, clientVersion || '2.20261016.01.00'),
-      pbStr(18, 'X11'),
+      pbStr(18, 'Windows'),
+      pbStr(19, '10.0'),
     ]);
   }
   return concat([
@@ -237,6 +237,28 @@ function clientInfo(visitor, clientName = 'ANDROID_VR', clientVersion = '1.73.21
     pbInt(67, -new Date().getTimezoneOffset()),
     pbStr(80, Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'),
   ]);
+}
+
+function bufferedRangeParts(fid, segments) {
+  const sorted = [...segments].sort((a, b) => a.num - b.num);
+  const runs = [];
+  for (const s of sorted) {
+    const run = runs[runs.length - 1];
+    if (run && s.num === run.last + 1) {
+      run.last = s.num;
+      run.end = s.start + s.dur;
+    } else {
+      runs.push({ first: s.num, last: s.num, start: s.start, end: s.start + s.dur });
+    }
+  }
+  return runs.map(r => pbBytes(3, concat([
+    pbBytes(1, fid),
+    pbInt(2, r.start),
+    pbInt(3, r.end - r.start),
+    pbInt(4, r.first),
+    pbInt(5, r.last),
+    pbBytes(6, concat([pbInt(1, r.start), pbInt(2, r.end - r.start), pbInt(3, 1000)])),
+  ])));
 }
 
 export class SabrMediaSourcePlayer {
@@ -264,6 +286,11 @@ export class SabrMediaSourcePlayer {
     this.lastPos = 0;
     this.guardPos = 0;
     this.guardUntil = 0;
+    this.failures = 0;
+    this.protectionFails = 0;
+    this.retryAt = 0;
+    this.lastRenew = 0;
+    this.reloads = 0;
     this.segmentRetries = new Map();
   }
 
@@ -302,12 +329,14 @@ export class SabrMediaSourcePlayer {
         fmt,
         sb,
         queue: [],
-        roundHeaders: [],
+        segments: new Map(),
+        appending: null,
         initDone: false,
         endMs: 0,
         totalEndMs: 0,
       };
       sb.addEventListener('updateend', () => {
+        this.tracks[fmt.itag].appending = null;
         this.setDuration();
         this.pump(this.tracks[fmt.itag]);
       });
@@ -334,7 +363,11 @@ export class SabrMediaSourcePlayer {
     };
     this.video.addEventListener('timeupdate', this.onTime);
     this.video.addEventListener('seeking', this.onSeeking);
-    this.timer = setInterval(() => this.maybeFetch(), 500);
+    this.timer = setInterval(() => {
+      Object.values(this.tracks).forEach(t => this.pump(t));
+      this.jumpGap();
+      this.maybeFetch();
+    }, 500);
     this.maybeFetch();
   }
 
@@ -348,12 +381,14 @@ export class SabrMediaSourcePlayer {
   }
 
   pump(t) {
-    if (this.destroyed || t.sb.updating || this.mediaSource.readyState !== 'open') return;
+    if (this.destroyed || t.sb.updating || this.mediaSource.readyState === 'closed') return;
     const next = t.queue.shift();
     if (!next) return;
     try {
+      t.appending = next;
       t.sb.appendBuffer(next);
     } catch (e) {
+      t.appending = null;
       if (e.name === 'QuotaExceededError') {
         t.queue.unshift(next);
         this.trim(t);
@@ -362,12 +397,34 @@ export class SabrMediaSourcePlayer {
   }
 
   trim(t) {
-    const cur = this.video.currentTime;
-    if (cur - BEHIND_MS / 1000 > 0 && !t.sb.updating) {
+    const cutoff = this.video.currentTime - 5;
+    if (cutoff > 0 && !t.sb.updating && t.sb.buffered.length && t.sb.buffered.start(0) < cutoff) {
       try {
-        t.sb.remove(0, cur - BEHIND_MS / 1000);
+        t.sb.remove(0, cutoff);
       } catch {}
     }
+  }
+
+  jumpGap() {
+    const v = this.video;
+    if (v.paused || v.seeking || v.readyState > 2) return;
+    const r = v.buffered;
+    for (let i = 0; i < r.length; i++) {
+      const gap = r.start(i) - v.currentTime;
+      if (gap > 0 && gap < 0.5) {
+        v.currentTime = r.start(i) + 0.01;
+        return;
+      }
+    }
+  }
+
+  heldSegments(t) {
+    for (const [num, s] of t.segments) {
+      if (s.data && (t.queue.includes(s.data) || t.appending === s.data)) continue;
+      s.data = null;
+      if (!this.isBuffered(t, s.start, s.start + s.dur)) t.segments.delete(num);
+    }
+    return t.segments.values();
   }
 
   currentMs() {
@@ -385,8 +442,7 @@ export class SabrMediaSourcePlayer {
 
   maybeFetch(seeking = false) {
     if (this.destroyed || this.busy) return;
-    if (this.capped && !seeking) return;
-    if (seeking) this.capped = false;
+    if (!seeking && (Date.now() < this.retryAt || Object.values(this.tracks).some(t => t.queue.length > 8))) return;
     const ts = Object.values(this.tracks);
     const cur = this.currentMs();
     if (ts.every(t => t.totalEndMs && this.bufferedEndMs(t) >= t.totalEndMs - 250)) {
@@ -426,14 +482,13 @@ export class SabrMediaSourcePlayer {
   }
 
   buildRequest(playerTimeMs) {
-    const isWeb = this.clientName === 'WEB';
     const abrParts = [];
     if (this.fmts.video) {
       abrParts.push(pbInt(18, 1280), pbInt(19, 720));
     }
     abrParts.push(
       pbInt(28, Math.max(0, Math.floor(playerTimeMs))),
-      pbInt(40, isWeb ? 3 : 0),
+      pbInt(40, this.fmts.video ? 0 : 1),
       pbInt(46, 1)
     );
     const abr = concat(abrParts);
@@ -456,20 +511,7 @@ export class SabrMediaSourcePlayer {
     }
 
     for (const trk of Object.values(this.tracks)) {
-      if (trk.roundHeaders && trk.roundHeaders.length) {
-        trk.roundHeaders.sort((a, b) => (a.num || 0) - (b.num || 0));
-        for (const h of trk.roundHeaders) {
-          const br = concat([
-            pbBytes(1, formatId(trk.fmt || this.fmts[trk.kind])),
-            pbInt(2, h.start || 0),
-            pbInt(3, h.dur || 0),
-            pbInt(4, h.num || 0),
-            pbInt(5, h.num || 0),
-          ]);
-          parts.push(pbBytes(3, br));
-        }
-        trk.roundHeaders = [];
-      }
+      parts.push(...bufferedRangeParts(formatId(trk.fmt), this.heldSegments(trk)));
     }
 
     if (this.ustreamer && this.ustreamer.length) {
@@ -509,14 +551,12 @@ export class SabrMediaSourcePlayer {
         if (this.clientName) fetchHeaders['X-Client-Name'] = this.clientName;
         if (this.clientVersion) fetchHeaders['X-Client-Version'] = this.clientVersion;
 
-        const sentHeaders = Object.values(this.tracks).map(t => [t, [...t.roundHeaders]]);
         const res = await fetch(`/api/v1/proxy/sabr?sabr_url=${encodeURIComponent(reqUrl)}`, {
           method: 'POST',
           headers: fetchHeaders,
           body: this.buildRequest(timeMs),
         });
         if (!res.ok) {
-          for (const [t, h] of sentHeaders) t.roundHeaders.unshift(...h);
           if (res.status === 403 && emptyRounds < 3 && !this.destroyed) {
             console.warn('[SABR] HTTP 403 encountered, renewing token and retrying...');
             await new Promise(r => setTimeout(r, 800 * Math.pow(2, emptyRounds)));
@@ -530,44 +570,27 @@ export class SabrMediaSourcePlayer {
         const result = await this.processResponse(new Uint8Array(await res.arrayBuffer()));
         if (result.error) throw new Error(`SABR error: ${result.error}`);
         if (result.reload) {
-          if (this.videoId && emptyRounds < 2) {
-            emptyRounds++;
-            try {
-              const strRes = await fetch(`/api/v1/stream/${encodeURIComponent(this.videoId)}?include_and_try_sabr=true&force_refresh=true`);
-              if (strRes.ok) {
-                const strData = await strRes.json();
-                if (strData.sabr?.sabrUrl) {
-                  this.sabrUrl = strData.sabr.sabrUrl;
-                  if (strData.sabr.poToken) this.poToken = strData.sabr.poToken;
-                  if (strData.sabr.ustreamerConfig) this.ustreamer = b64ToBytes(strData.sabr.ustreamerConfig);
-                  continue;
-                }
-              }
-            } catch {}
-          }
-          throw new Error('SABR session expired');
+          if (++this.reloads <= 3 && await this.reloadPlayer(result.reloadToken)) continue;
+          throw Object.assign(new Error('SABR session expired'), { fatal: true });
         }
-        const hasBufferedMedia = Object.values(this.tracks).some(t => t.endMs > 0);
+        if (result.newSegments) this.reloads = 0;
         if (result.protection === 1) this.protectionFails = 0;
-        if (result.protection === 2 || result.protection === 3) {
-          this.protectionFails = (this.protectionFails || 0) + 1;
-          console.log(`[SABR] STREAM_PROTECTION_STATUS=${result.protection}, refreshing PO token... (${this.protectionFails}/6)`);
+        if (result.protection === 2 && Date.now() - this.lastRenew > 30000) {
+          this.lastRenew = Date.now();
+          await this.renewPoToken();
+        }
+        if (result.protection === 3) {
+          this.protectionFails++;
+          console.log(`[SABR] PO token rejected, refreshing... (${this.protectionFails}/6)`);
           if (this.protectionFails > 6) {
             return this.fail(Object.assign(new Error('PO token keeps getting rejected (STREAM_PROTECTION_STATUS)'), { fatal: true }));
-          }
-          if (result.backoffMs > 0) {
-            await new Promise(r => setTimeout(r, Math.min(result.backoffMs, 5000)));
           }
           this.guardPos = this.lastPos;
           this.guardUntil = Date.now() + 20000;
           await this.renewPoToken();
-          if (result.protection === 3 && !hasBufferedMedia && !result.sawMedia) {
-            return this.fail(new Error('PO token rejected after refresh'));
-          }
           if (!result.sawMedia) {
-            for (const [t, h] of sentHeaders) t.roundHeaders.unshift(...h);
-            if (++protectionRetries <= 3) continue;
-            if (!hasBufferedMedia) return this.fail(new Error('PO token rejected after refresh'));
+            if (result.backoffMs > 0) await new Promise(r => setTimeout(r, Math.min(result.backoffMs, 5000)));
+            continue;
           }
         }
 
@@ -589,6 +612,7 @@ export class SabrMediaSourcePlayer {
           if (++emptyRounds <= 4) {
             continue;
           }
+          this.retryAt = Date.now() + 2000;
         }
 
         this.nextOk = Date.now() + (result.sawMedia ? Math.max(150, Math.min(result.backoffMs, 5000)) : 100);
@@ -597,9 +621,40 @@ export class SabrMediaSourcePlayer {
       }
     } catch (e) {
       console.warn('[SABR]', e.message);
-      if (e.fatal || ++this.failures >= 4) this.fail(e);
+      this.failures++;
+      this.retryAt = Date.now() + Math.min(8000, 500 * 2 ** this.failures);
+      if (e.fatal || this.failures >= 6) this.fail(e);
     } finally {
       this.busy = false;
+    }
+  }
+
+  async reloadPlayer(token) {
+    if (!this.videoId) return false;
+    try {
+      const q = new URLSearchParams({ client: this.clientName.toLowerCase(), include_and_try_sabr: 'true', force_refresh: 'true' });
+      if (token) q.set('reload_token', token);
+      const res = await fetch(`/api/v1/stream/${encodeURIComponent(this.videoId)}?${q}`);
+      if (!res.ok) return false;
+      const { sabr } = await res.json();
+      if (!sabr?.sabrUrl) return false;
+      this.sabrUrl = sabr.sabrUrl;
+      this.poToken = sabr.poToken || this.poToken;
+      this.visitor = sabr.visitorData || this.visitor;
+      this.clientName = sabr.clientName || this.clientName;
+      this.clientVersion = sabr.clientVersion || this.clientVersion;
+      this.userAgent = sabr.userAgent || this.userAgent;
+      if (sabr.ustreamerConfig) this.ustreamer = b64ToBytes(sabr.ustreamerConfig);
+      for (const t of Object.values(this.tracks)) {
+        const f = sabr.formats?.find(x => x.itag === t.fmt.itag && x.xtags === t.fmt.xtags);
+        if (f) t.fmt.lmt = f.lmt;
+      }
+      this.cookie = null;
+      this.contexts.clear();
+      this.activeCtx.clear();
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -666,6 +721,7 @@ export class SabrMediaSourcePlayer {
         res.error = `${gStr(d, 1)} (code ${gInt(d, 2)})`;
       } else if (ptype === UMP_RELOAD_PLAYER_RESPONSE) {
         res.reload = true;
+        res.reloadToken = gStr(gMsg(pbParse(payload), 1), 1);
       } else if (ptype === UMP_STREAM_PROTECTION_STATUS) {
         res.protection = gInt(pbParse(payload), 1);
       } else if (ptype === UMP_SABR_CONTEXT_UPDATE) {
@@ -711,13 +767,15 @@ export class SabrMediaSourcePlayer {
           continue;
         }
         this.segmentRetries.delete(`${t.kind}:${h.num}`);
-        if (t.roundHeaders) t.roundHeaders.push(h);
-        if (this.isBuffered(t, h.start, h.start + h.dur)) {
+        const held = t.segments.get(h.num);
+        if (held?.data || this.isBuffered(t, h.start, h.start + h.dur)) {
+          if (!held) t.segments.set(h.num, { num: h.num, start: h.start, dur: h.dur, data: null });
           console.log(`[SABR] skipping already buffered segment ${h.num} (${h.start}ms)`);
           continue;
         }
         t.endMs = Math.max(t.endMs, h.start + h.dur);
         t.queue.push(data);
+        t.segments.set(h.num, { num: h.num, start: h.start, dur: h.dur, data });
         res.newSegments++;
       }
     }
@@ -830,6 +888,8 @@ export class SabrDownloader {
     this.contexts = new Map();
     this.activeCtx = new Set();
     this.rounds = 1;
+    this.lastRenew = 0;
+    this.protectionFails = 0;
     this.cancelled = false;
   }
 
@@ -889,9 +949,6 @@ export class SabrDownloader {
           this.rounds = 0;
           this.contexts.clear();
           this.activeCtx.clear();
-          for (const trk of Object.values(this.tracks)) {
-            trk.roundHeaders = [];
-          }
         }
       }
     } catch {}
@@ -903,7 +960,7 @@ export class SabrDownloader {
       pbInt(18, 1280),
       pbInt(19, 720),
       pbInt(28, t),
-      pbInt(40, 0),
+      pbInt(40, this.videoFmt ? 0 : 1),
       pbInt(46, 1),
     ]);
 
@@ -930,20 +987,7 @@ export class SabrDownloader {
     }
 
     for (const trk of Object.values(this.tracks)) {
-      if (trk.roundHeaders.length) {
-        trk.roundHeaders.sort((a, b) => a.seq - b.seq);
-        for (const h of trk.roundHeaders) {
-          const br = concat([
-            pbBytes(1, formatId(trk.fmt)),
-            pbInt(2, h.start),
-            pbInt(3, h.dur),
-            pbInt(4, h.seq),
-            pbInt(5, h.seq),
-          ]);
-          parts.push(pbBytes(3, br));
-        }
-        trk.roundHeaders = [];
-      }
+      parts.push(...bufferedRangeParts(formatId(trk.fmt), trk.roundHeaders.map(h => ({ num: h.seq, start: h.start, dur: h.dur }))));
     }
 
     if (this.ustreamer && this.ustreamer.length) {
@@ -1098,8 +1142,12 @@ export class SabrDownloader {
       }
 
       if (protection === 1) this.protectionFails = 0;
-      if (protection === 2 || protection === 3) {
-        this.protectionFails = (this.protectionFails || 0) + 1;
+      if (protection === 2 && Date.now() - this.lastRenew > 30000) {
+        this.lastRenew = Date.now();
+        await this.renewPoToken();
+      }
+      if (protection === 3) {
+        this.protectionFails++;
         if (this.protectionFails > 6) throw new Error('PO token keeps getting rejected (STREAM_PROTECTION_STATUS)');
         await this.renewPoToken();
       }
@@ -1137,8 +1185,8 @@ export class SabrDownloader {
         } else {
           if (track.addSegment(h.seq, h.start, h.start + h.dur, data)) {
             newSegments++;
+            track.roundHeaders.push({ seq: h.seq, start: h.start, dur: h.dur });
           }
-          track.roundHeaders.push(h);
         }
       }
 

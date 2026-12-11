@@ -457,6 +457,10 @@ async player(videoId, options = {}, client = MWEB) {
     };
   }
 
+  if (opts.reloadToken && body.playbackContext) {
+    body.playbackContext.reloadPlaybackContext = { reloadPlaybackParams: { token: String(opts.reloadToken) } };
+  }
+
   const poToken = opts.poToken || opts.cynToken;
   if (poToken) {
     body.serviceIntegrityDimensions = {

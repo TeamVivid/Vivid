@@ -516,7 +516,7 @@ router.post('/sabr', rawParser, async (req, res) => {
       return res.status(400).json({ error: 'Invalid sabr_url' });
     }
 
-    if (!parsed.hostname.endsWith('googlevideo.com')) {
+    if (!isGooglevideoHost(parsed.hostname)) {
       return res.status(403).json({ error: 'Target host not allowed' });
     }
 
@@ -552,22 +552,13 @@ router.post('/sabr', rawParser, async (req, res) => {
       headers['Referer'] = origin + '/';
     }
 
-    if (clientName === 'WEB') {
-      headers['sec-ch-ua'] = '"Not A(Brand";v="99", "Chromium";v="154"';
-      headers['sec-ch-ua-mobile'] = '?0';
-      headers['sec-ch-ua-platform'] = '"Linux"';
-    }
     const visitorId = req.headers['x-goog-visitor-id'] || req.query.visitor_data;
     if (visitorId) {
       headers['X-Goog-Visitor-Id'] = visitorId;
     }
 
-    if (req.headers.cookie) {
-      headers['Cookie'] = req.headers.cookie;
-    } else {
-      const cookieHeader = getCookieHeader();
-      if (cookieHeader) headers['Cookie'] = cookieHeader;
-    }
+    const cookieHeader = getCookieHeader();
+    if (cookieHeader) headers['Cookie'] = cookieHeader;
 
     const finalTargetUrl = parsed.toString();
 

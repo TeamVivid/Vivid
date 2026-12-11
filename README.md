@@ -43,9 +43,8 @@ The app will be available at `http://localhost:3067`.
 - `PORT`: server port (default `3067`)
 - `PRIVACY_POLICY_URL` / `PRIVACY-POLICY-URL`: link the footer's Privacy Policy to your own policy instead of the built-in page
 - `VIVID_LANG`: language for innertube requests
-- `ENABLE_SABR`: enable SABR (disabled by default)
-- `FORCE_SABR`: force SABR (also enables it)
-- `DISABLE_SABR`: disable SABR
+- `FORCE_SABR`: force SABR
+- `DISABLE_SABR`: disable SABR (enabled by default)
 - `SPECIAL_CLIENT_RETRY`: retries for special innertube clients
 - `FORCE_YT_DLP`: force yt-dlp extraction
 - `YT_DLP_PATH`: custom yt-dlp binary path

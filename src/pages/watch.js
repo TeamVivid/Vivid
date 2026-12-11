@@ -1020,9 +1020,49 @@ export async function renderWatch(app, params) {
   if (initialQ && !isLiveHls) setStream(initialQ, initialQ.type === 'combined' ? null : audioOptions[initialAudioIdx]);
 
   let lastHardSync = 0;
+  let lastAudioTime = -1;
+  let stalledTicks = 0;
+  let audioRecoveries = [];
+  let audioRetryTimer = null;
+  const recoverAudio = (reason) => {
+    const el = audioTrackPlayer;
+    if (audioRetryTimer || !isAudioTrackActive || !el?.getAttribute('src')) return;
+    const now = Date.now();
+    audioRecoveries = audioRecoveries.filter(t => now - t < 120000);
+    if (audioRecoveries.length >= 6) return;
+    const delay = 500 * 2 ** audioRecoveries.length;
+    audioRecoveries.push(now);
+    console.warn(`[audio] ${reason}, reloading audio stream in ${delay}ms`);
+    audioRetryTimer = setTimeout(() => {
+      audioRetryTimer = null;
+      if (audioTrackPlayer !== el || !isAudioTrackActive) return;
+      el.addEventListener('loadedmetadata', () => {
+        el.currentTime = vjsPlayer.currentTime();
+        el.playbackRate = vjsPlayer.playbackRate();
+        if (!vjsPlayer.paused()) el.play().catch(() => {});
+      }, { once: true });
+      el.load();
+    }, delay);
+  };
+  audioTrackPlayer.addEventListener('error', () => recoverAudio('error'));
+  const watchAudio = () => {
+    const el = audioTrackPlayer;
+    if (!isAudioTrackActive || !el?.getAttribute('src') || vjsPlayer.seeking() || vjsPlayer.readyState() < 3) return;
+    const cut = el.ended && vjsPlayer.duration() - el.currentTime > 3;
+    if (el.error || cut) return recoverAudio(cut ? 'ended early' : 'error');
+    if (el.ended) return;
+    stalledTicks = el.currentTime === lastAudioTime ? stalledTicks + 1 : 0;
+    lastAudioTime = el.currentTime;
+    if (el.paused) el.play().catch(() => {});
+    if (stalledTicks >= 4) {
+      stalledTicks = 0;
+      recoverAudio('stalled');
+    }
+  };
   if (audioSyncInterval) clearInterval(audioSyncInterval);
   audioSyncInterval = setInterval(() => {
     if (!vjsPlayer || vjsPlayer.paused()) return;
+    watchAudio();
     const qIdx = document.getElementById('ps-quality')?.value;
     const q = qualities[qIdx] || initialQ;
     if (q?.type === 'adaptive' && audioTrackPlayer.src && !audioTrackPlayer.paused) {

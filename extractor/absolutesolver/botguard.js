@@ -1,5 +1,5 @@
 import { Agent, setGlobalDispatcher } from 'undici';
-import { JSDOM } from 'jsdom';
+import { JSDOM, VirtualConsole } from 'jsdom';
 import { getCachedItem, setCachedItem } from '../storage.js';
 import { getProxyAgent } from '../proxyManager.js';
 import { getCookieHeader, getAuthHeader } from '../cookies.js';
@@ -74,7 +74,7 @@ export function parseChallengeData(rawData) {
   return { messageId, interpreterHash, program, globalName, script };
 }
 
-async function getChallenge(clientKey, clientVersion, userAgent) {
+async function getChallenge(clientKey, clientVersion, userAgent, evalInSandbox) {
   const isTv = clientKey === 'tv' || clientKey === 'tvhtml5' || clientKey === 'tv_simply' || clientKey === 'tvhtml5_simply';
   const isMweb = clientKey === 'mweb';
   const agent = getProxyAgent();
@@ -147,7 +147,7 @@ async function getChallenge(clientKey, clientVersion, userAgent) {
         const ytcfgMatch = pageHtml.match(/ytcfg\.set\(({.+?})\);/s);
         const attMatch = pageHtml.match(/window\.ytAtN\(\s*({[\s\S]*?})\s*\)/);
         if (attMatch) {
-          const raw = new Function('return ' + attMatch[1])();
+          const raw = evalInSandbox('(' + attMatch[1] + ')');
           const r = typeof raw.R === 'string' ? JSON.parse(raw.R) : raw.R;
           const bg = r?.bgChallenge;
           if (bg?.program && bg?.interpreterUrl) {
@@ -257,7 +257,7 @@ async function mintCynTokens0(videoId = '', visitorData = '', options = {}) {
 
   const forceRefresh = options.forceRefresh || options.bypassCache;
   const cookieHeader = getCookieHeader() || process.env.YT_COOKIE_HEADER || '';
-  const cacheKey = `cyn_tokens_v6_${clientKey}_${videoId}_${visitorData || 'none'}${cookieHeader ? '_auth' : ''}`;
+  const cacheKey = `cyn_tokens_v9_${clientKey}_${videoId}_${visitorData || 'none'}${cookieHeader ? '_auth' : ''}`;
   const cached = await getCachedItem(cacheKey);
 
   if (!forceRefresh && cached && cached.expiresAt && Date.now() < cached.expiresAt) {
@@ -280,62 +280,35 @@ async function mintCynTokens0(videoId = '', visitorData = '', options = {}) {
   const dom = new JSDOM('<!DOCTYPE html><html lang="en"><head><title></title></head><body></body></html>', {
     url: pageUrl,
     referrer: pageUrl,
-    userAgent
+    userAgent,
+    runScripts: 'outside-only',
+    pretendToBeVisual: true,
+    virtualConsole: new VirtualConsole()
   });
+  const sandbox = dom.window;
+  sandbox.TextEncoder ??= TextEncoder;
+  sandbox.TextDecoder ??= TextDecoder;
+  const evalInSandbox = (code) => sandbox.eval(code);
+  const toSandboxBytes = (bytes) => new sandbox.Uint8Array(bytes);
 
   if (cookieHeader) {
     try {
       for (const part of cookieHeader.split(';')) {
-        if (part.trim()) dom.window.document.cookie = part.trim();
+        if (part.trim()) sandbox.document.cookie = part.trim();
       }
     } catch {}
   }
 
-  const previousGlobal = {
-    window: globalThis.window,
-    document: globalThis.document,
-    location: globalThis.location,
-    origin: globalThis.origin,
-    navigator: globalThis.navigator,
-    addEventListener: globalThis.addEventListener,
-    removeEventListener: globalThis.removeEventListener,
-    dispatchEvent: globalThis.dispatchEvent,
-  };
-
-  Object.assign(globalThis, {
-    window: dom.window,
-    document: dom.window.document,
-    location: dom.window.location,
-    origin: dom.window.origin,
-    addEventListener: dom.window.addEventListener.bind(dom.window),
-    removeEventListener: dom.window.removeEventListener.bind(dom.window),
-    dispatchEvent: dom.window.dispatchEvent.bind(dom.window),
-  });
-
   try {
-    Object.defineProperty(globalThis, 'navigator', { value: dom.window.navigator, configurable: true, writable: true });
-  } catch {
-    globalThis.navigator = dom.window.navigator;
-  }
-
-  try {
-    const challenge = await getChallenge(isTv ? clientKey : 'web', isTv ? clientVersion : WEB.clientVersion, userAgent);
+    const challenge = await getChallenge(isTv ? clientKey : 'web', isTv ? clientVersion : WEB.clientVersion, userAgent, evalInSandbox);
     const requestKey = challenge.requestKey || 'O43z0dpjhgX20SCx4KAo';
 
-    if (challenge.ytcfg) {
-      const ytObj = { config_: challenge.ytcfg };
-      globalThis.yt = ytObj;
-      if (dom.window) dom.window.yt = ytObj;
-    }
+    if (challenge.ytcfg) sandbox.yt = { config_: challenge.ytcfg };
 
-    new Function(challenge.script)();
+    evalInSandbox(challenge.script);
 
-    let globalName = challenge.globalName;
-    if (!globalName || !globalThis[globalName] || !globalThis[globalName].a) {
-      globalName = Object.keys(globalThis).find(k => globalThis[k] && typeof globalThis[k].a === 'function');
-    }
-    const vm = globalThis[globalName];
-    if (!vm || !vm.a) throw new Error(`BotGuard VM Init failed (globalName=${globalName})`);
+    const vm = sandbox[challenge.globalName];
+    if (!vm || !vm.a) throw new Error(`BotGuard VM Init failed (globalName=${challenge.globalName})`);
 
     const vmFunctions = {};
     const vmSetupCallback = (asyncSnapshotFunction, shutdownFunction, passEventFunction, checkCameraFunction) => {
@@ -343,7 +316,7 @@ async function mintCynTokens0(videoId = '', visitorData = '', options = {}) {
     };
 
     const noop = () => {};
-    await vm.a(challenge.program, vmSetupCallback, true, undefined, noop, [[], []], undefined, false, [noop, noop, noop, noop, noop]);
+    await vm.a(challenge.program, vmSetupCallback, true, undefined, noop, evalInSandbox('[[], []]'), undefined, false, sandbox.Array.of(noop, noop, noop, noop, noop));
 
     let waitLoops = 0;
     while (!vmFunctions.asyncSnapshotFunction && waitLoops++ < 100) {
@@ -351,11 +324,15 @@ async function mintCynTokens0(videoId = '', visitorData = '', options = {}) {
     }
     if (!vmFunctions.asyncSnapshotFunction) throw new Error('VM snapshot function timeout');
 
-    const webPoSignalOutput = [];
-    const snapshotArg = [undefined, undefined, webPoSignalOutput, undefined];
+    const webPoSignalOutput = evalInSandbox('[]');
+    const snapshotArg = sandbox.Array.of(undefined, undefined, webPoSignalOutput, undefined);
 
-    const botguardResponse = await new Promise((resolve) => {
-      vmFunctions.asyncSnapshotFunction(resolve, snapshotArg);
+    const botguardResponse = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('BotGuard snapshot timeout')), 10000);
+      vmFunctions.asyncSnapshotFunction((response) => {
+        clearTimeout(timer);
+        resolve(response);
+      }, snapshotArg);
     });
 
     const agent = getProxyAgent();
@@ -405,17 +382,17 @@ async function mintCynTokens0(videoId = '', visitorData = '', options = {}) {
     }
 
     const getMinter = webPoSignalOutput[0];
-    const minter = await getMinter(base64ToU8(integrityToken));
+    const minter = await getMinter(toSandboxBytes(base64ToU8(integrityToken)));
 
     let playerCynToken = '';
     let sabrCynToken = '';
 
-    const playerBytes = await minter(new TextEncoder().encode(videoId || visitorData || ''));
+    const playerBytes = await minter(toSandboxBytes(new TextEncoder().encode(videoId || visitorData || '')));
     playerCynToken = u8ToBase64(playerBytes, true);
     if (videoId && !(isTv && visitorData)) {
       sabrCynToken = playerCynToken;
     } else if (visitorData) {
-      const gvsBytes = await minter(new TextEncoder().encode(visitorData));
+      const gvsBytes = await minter(toSandboxBytes(new TextEncoder().encode(visitorData)));
       sabrCynToken = u8ToBase64(gvsBytes, true);
     } else {
       sabrCynToken = playerCynToken;
@@ -437,8 +414,7 @@ async function mintCynTokens0(videoId = '', visitorData = '', options = {}) {
     await setCachedItem(cacheKey, result, Math.max(300, ttl - 60) * 1000);
     return result;
   } finally {
-    delete globalThis.yt;
-    Object.assign(globalThis, previousGlobal);
+    sandbox.close();
   }
 }
 

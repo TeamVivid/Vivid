@@ -42,6 +42,8 @@ export const MWEB = {
   browserVersion: '154.0.0.0',
 };
 
+export const MWEB_COMPAT_UA = 'Mozilla/5.0 (Linux; Android 16; Pixel Tablet Build/TP1A.220624.014; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.39 Safari/537.36';
+
 export const ANDROID = {
   clientName: 'ANDROID',
   clientId: '3',

@@ -18,7 +18,7 @@
 
 import { forceYtDlp, isYtDlpAvailable, getYtDlpInfo } from './ytdlp.js';
 import { hasOAuthFile } from './androidVrAuth.js';
-import { MWEB, WEB, TVHTML5, TVHTML5_SIMPLY } from './constants.js';
+import { MWEB, MWEB_COMPAT_UA, WEB, TVHTML5, TVHTML5_SIMPLY } from './constants.js';
 import { mintCynTokens, getPlayerCode, decipherStream } from './absolutesolver/index.js';
 import { parseStoryboards } from './storyboards.js';
 import { cacheCaptionTracks } from './captions.js';
@@ -28,15 +28,9 @@ function isForceSabr() {
   return v === 'true' || v === '1' || v === 'yes';
 }
 
-function isEnableSabr() {
-  const v = process.env.ENABLE_SABR || process.env['ENABLE-SABR'];
-  return v === 'true' || v === '1' || v === 'yes';
-}
-
 function isDisableSabr() {
   const v = process.env.DISABLE_SABR || process.env['DISABLE-SABR'];
-  if (v === 'true' || v === '1' || v === 'yes') return true;
-  return !(isEnableSabr() || isForceSabr());
+  return v === 'true' || v === '1' || v === 'yes';
 }
 
 function getSpecialClientRetry() {
@@ -448,7 +442,6 @@ function parseSabrResult(raw, videoId, client, poToken = '', decipherFn = null, 
   return result;
 }
 
-const MWEB_COMPAT_UA = 'Mozilla/5.0 (Linux; Android 16; Pixel Tablet Build/TP1A.220624.014; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.39 Safari/537.36';
 let _mwebPageCache = null;
 async function getMwebPageInfo() {
   if (_mwebPageCache && Date.now() - _mwebPageCache.t < 3600_000) return _mwebPageCache;
@@ -467,14 +460,11 @@ async function getMwebPageInfo() {
   return info;
 }
 
-export async function extractJsClient(client, videoId, clientKey, trySabr) {
+export async function extractJsClient(client, videoId, clientKey, trySabr, reloadToken = '') {
   if (client?.initPromise) {
     try { await client.initPromise; } catch {}
   }
   let targetKey = clientKey;
-  if (trySabr && targetKey === 'mweb') {
-    targetKey = 'web';
-  }
   if (!trySabr && (targetKey === 'tv' || targetKey === 'tvhtml5')) {
     targetKey = 'tv_simply';
   }
@@ -517,9 +507,9 @@ export async function extractJsClient(client, videoId, clientKey, trySabr) {
 
   let raw;
   if (targetKey === 'mweb') {
-    raw = await client.mwebPlayer(videoId, { sts: player.sts, poToken: playerPoToken, mwebPlayerCompat: true, ...mwebCompat });
+    raw = await client.mwebPlayer(videoId, { sts: player.sts, poToken: playerPoToken, mwebPlayerCompat: true, reloadToken, ...mwebCompat });
   } else if (targetKey === 'web') {
-    raw = await client.webPlayer(videoId, { sts: player.sts, poToken: playerPoToken });
+    raw = await client.webPlayer(videoId, { sts: player.sts, poToken: playerPoToken, reloadToken });
   } else if (isTvSimply) {
     raw = await client.tvSimplyPlayer(videoId, { sts: player.sts, poToken: playerPoToken });
   } else {
@@ -634,9 +624,10 @@ export async function getStreamUrls(client, videoId, options = {}) {
   }
 
   if (trySabr) {
-    for (const key of ['web']) {
+    const reloadToken = String(options?.reload_token || '');
+    for (const key of isMwebRequested ? ['mweb', 'web'] : ['web', 'mweb']) {
       try {
-        const res = await extractJsClient(client, videoId, key, true);
+        const res = await extractJsClient(client, videoId, key, true, reloadToken);
         if (res) return res;
       } catch (e) {
         lastError = `${key.toUpperCase()} client failed: ${e.message}`;
