@@ -16,7 +16,8 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-import { getTrending, getChannel, proxyImageUrl } from '../api.js';
+import { getTrending, getChannel, getChannelContinuation, proxyImageUrl } from '../api.js';
+import { createSubsFeed } from '../subsFeed.js';
 import { escapeHtml } from '../router.js';
 import { getSettings } from '../settings.js';
 import { videoMenuButton } from '../videoMenu.js';
@@ -62,25 +63,7 @@ export async function renderHome(app) {
   const grid = document.getElementById('home-grid');
 
   if (showSubs && subsIds.length > 0) {
-    try {
-      const allVideos = [];
-      const fetchChannel = async (id) => {
-        try {
-          const cData = await getChannel(id);
-          return (cData.videos || []).slice(0, 10);
-        } catch { return []; }
-      };
-      
-      const results = await Promise.all(subsIds.map(id => fetchChannel(id)));
-      for (const res of results) {
-        allVideos.push(...res);
-      }
-      
-      grid.innerHTML = allVideos.map(v => videoCard(v, isListLayout)).join('');
-      if (allVideos.length === 0) grid.innerHTML = '<p class="empty-note grid-span">No videos from subscriptions found</p>';
-    } catch (e) {
-      grid.innerHTML = `<div class="error-msg">${escapeHtml(e.message)}</div>`;
-    }
+    await renderSubsFeed(grid, subsIds, isListLayout);
   } else {
     try {
       const data = await getTrending();
@@ -95,6 +78,50 @@ export async function renderHome(app) {
       grid.innerHTML = `<div class="error-msg">${escapeHtml(e.message)}</div>`;
     }
   }
+}
+
+async function renderSubsFeed(grid, subsIds, isListLayout) {
+  const feed = createSubsFeed(subsIds, { getChannel, getMore: getChannelContinuation });
+  const sentinel = document.createElement('div');
+  sentinel.className = 'loading grid-span';
+  sentinel.innerHTML = '<div class="spinner"></div>';
+  let first = true;
+  let busy = false;
+  let observer = null;
+
+  const loadPage = async () => {
+    if (busy) return;
+    busy = true;
+    const videos = await feed.next(24);
+    busy = false;
+    if (!grid.isConnected) return observer?.disconnect();
+    if (first) {
+      grid.innerHTML = '';
+      grid.appendChild(sentinel);
+      first = false;
+    }
+    sentinel.insertAdjacentHTML('beforebegin', videos.map(v => videoCard(v, isListLayout)).join(''));
+    if (!feed.hasMore() || !videos.length) {
+      observer?.disconnect();
+      sentinel.remove();
+      if (!grid.children.length) {
+        grid.innerHTML = feed.failedCount()
+          ? '<div class="error-msg">Could not load subscriptions</div>'
+          : '<p class="empty-note grid-span">No videos from subscriptions found</p>';
+      }
+      return;
+    }
+    observer?.unobserve(sentinel);
+    observer?.observe(sentinel);
+  };
+
+  await loadPage();
+  if (!sentinel.isConnected) return;
+  observer = new IntersectionObserver((entries) => {
+    if (!grid.isConnected) return observer.disconnect();
+    if (entries.some(e => e.isIntersecting)) loadPage();
+  }, { rootMargin: '600px' });
+  observer.observe(sentinel);
 }
 
 export function verifiedBadge(verified) {

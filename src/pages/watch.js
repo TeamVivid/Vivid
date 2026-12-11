@@ -44,10 +44,11 @@ let audioSyncInterval = null;
 let stopChat = null;
 let sponsorSegments = [];
 const THEATRE_KEY = 'vivid_theatre';
-const CLIENT_ORDER = ['web', 'tv', 'tv_simply', 'visionos'];
+const CLIENT_ORDER = ['mweb', 'web', 'tv', 'tv_simply', 'visionos'];
 
 function clientKey(name = '') {
   const n = name.toLowerCase();
+  if (n === 'mweb') return 'mweb';
   if (n.includes('simply')) return 'tv_simply';
   if (n.includes('vision')) return 'visionos';
   if (n.includes('tv')) return 'tv';

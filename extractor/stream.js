@@ -561,7 +561,6 @@ export async function getStreamUrls(client, videoId, options = {}) {
   const reqClient = (options?.client || '').toLowerCase();
   const isTvSimplyRequested = reqClient === 'tv_simply' || reqClient === 'tvhtml5_simply';
   const isTvRequested = reqClient === 'tv' || reqClient === 'tvhtml5';
-  const isMwebRequested = reqClient === 'mweb';
   const isWebRequested = reqClient === 'web';
   const isAndroidVrRequested = reqClient === 'android_vr' || reqClient === 'androidvr';
   const isVisionOsRequested = reqClient === 'visionos';
@@ -625,7 +624,7 @@ export async function getStreamUrls(client, videoId, options = {}) {
 
   if (trySabr) {
     const reloadToken = String(options?.reload_token || '');
-    for (const key of isMwebRequested ? ['mweb', 'web'] : ['web', 'mweb']) {
+    for (const key of isWebRequested ? ['web', 'mweb'] : ['mweb', 'web']) {
       try {
         const res = await extractJsClient(client, videoId, key, true, reloadToken);
         if (res) return res;
