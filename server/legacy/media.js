@@ -67,6 +67,7 @@ export const getItag18 = async (extractor, id) => (await getItag18Info(extractor
 export const proxyStreamPath = (url) => '/api/v1/proxy/stream?url=' + q(url);
 
 const MERGE_ON = process.env.VIVID_MERGE_FALLBACK !== '0';
+const MERGE_FRAG = process.env.VIVID_MERGE_FRAG === '1';
 const MERGE_PREFIX = 'vivid-mp4-';
 const MERGE_TTL = 30 * 60 * 1000;
 const MERGE_MAX_FILES = 20;
@@ -86,7 +87,6 @@ function pickMergeStreams(st) {
   const audio = (aac.length ? aac : auds).slice().sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0];
   return { video, audio };
 }
-
 function sizeBoundFor(st, video, audio, copy) {
   const vl = Number(video.contentLength) || 0;
   const al = Number(audio.contentLength) || 0;
@@ -103,7 +103,7 @@ function startMerge(id, st) {
   if (jobs >= MAX_JOBS) throw new Error('Too many encodes running, try again in a moment');
   const vCopy = /avc1/.test(video.mimeType || '') && Number(video.height) === 360;
   const aCopy = /mp4a/.test(audio.mimeType || '');
-  const total = sizeBoundFor(st, video, audio, vCopy && aCopy);
+  const total = MERGE_FRAG ? sizeBoundFor(st, video, audio, vCopy && aCopy) : 0;
   const vArgs = vCopy ? ['-c:v', 'copy'] : [
     '-vf', 'scale=-2:360', '-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'main',
     '-pix_fmt', 'yuv420p', '-crf', '26', '-maxrate', '1200k', '-bufsize', '2400k'];
@@ -158,7 +158,6 @@ function getMerged(id, st) {
   }
   return entry;
 }
-
 function serveGrowing(req, res, entry, id) {
   const total = entry.total;
   let start = 0;
