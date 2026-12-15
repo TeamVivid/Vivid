@@ -35,6 +35,10 @@ const SOLVER_VARIANTS = [
   'player-plasma-ias-phone-tcl-en_US.vflset/base.js'
 ];
 
+const IAS_VARIANT = 'player_ias.vflset/en_US/base.js';
+const usesIas = (clientKey) => clientKey === 'mweb' || clientKey === 'web';
+const variantsFor = (clientKey) => (usesIas(clientKey) ? [IAS_VARIANT, ...SOLVER_VARIANTS] : SOLVER_VARIANTS);
+
 let playerIdCache = null;
 
 async function discoverPlayerId(clientKey = 'web', userAgent = null) {
@@ -70,7 +74,7 @@ export async function discoverPlayerJsPath(clientKey = 'mweb', userAgent = null)
 
 export async function getPlayerCode(clientKey = 'mweb', userAgent = null) {
   const id = await discoverPlayerId(clientKey, userAgent);
-  const cacheKey = `player_code_${id || clientKey}`;
+  const cacheKey = `player_code_${id || clientKey}_${usesIas(clientKey) ? 'ias' : 'tcl'}`;
   const cached = playerCache.get(cacheKey);
   if (cached && cached.expires > Date.now()) return cached.result;
 
@@ -82,7 +86,7 @@ export async function getPlayerCode(clientKey = 'mweb', userAgent = null) {
 
 async function loadPlayerCode(id, clientKey, userAgent, cacheKey) {
   const paths = id
-    ? SOLVER_VARIANTS.map((v) => `/s/player/${id}/${v}`)
+    ? variantsFor(clientKey).map((v) => `/s/player/${id}/${v}`)
     : [(CLIENT_PAGES[clientKey] || CLIENT_PAGES.mweb).defaultPath];
   const agent = getProxyAgent();
   let lastErr = null;
