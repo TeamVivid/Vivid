@@ -36,7 +36,7 @@ const SOLVER_VARIANTS = [
 ];
 
 const IAS_VARIANT = 'player_ias.vflset/en_US/base.js';
-const usesIas = (clientKey) => clientKey === 'mweb' || clientKey === 'web';
+const usesIas = (clientKey) => clientKey === 'mweb' || clientKey === 'web' || clientKey === 'tv_simply';
 const variantsFor = (clientKey) => (usesIas(clientKey) ? [IAS_VARIANT, ...SOLVER_VARIANTS] : SOLVER_VARIANTS);
 
 let playerIdCache = null;
