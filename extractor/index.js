@@ -19,7 +19,7 @@
 import InnerTubeClient from './innertube.js';
 import { search, searchContinuation } from './search.js';
 import { getVideoDetail, loadMoreSuggestions, getPlaylist, detailIncomplete, detailScore } from './video.js';
-import { getStreamUrls, getBestAudioUrl, getCombinedStreamUrl } from './stream.js';
+import { getStreamUrls, getItag18Fallback, getBestAudioUrl, getCombinedStreamUrl } from './stream.js';
 import { getChannel, getChannelStreams, getChannelShorts, loadMoreChannelItems, loadChannelPlaylists, loadCommunityPosts,
   loadChannelSections, searchChannel, getChannelAbout, loadPostComments } from './channel.js';
   import { getTrending } from './home.js';
@@ -53,6 +53,7 @@ import { getChannel, getChannelStreams, getChannelShorts, loadMoreChannelItems, 
     async loadMoreSuggestions(token) { return loadMoreSuggestions(this.client, token); }
     async getPlaylist(playlistId) { return getPlaylist(this.client, playlistId); }
     async getStreamUrls(videoId, options = {}) { return getStreamUrls(this.client, videoId, options); }
+    async getItag18Fallback(videoId) { return getItag18Fallback(this.client, videoId); }
     async getBestAudioUrl(videoId) { return getBestAudioUrl(this.client, videoId); }
     async getChannel(urlOrId) { return getChannel(this.client, urlOrId); }
     async getChannelStreams(urlOrId) { return getChannelStreams(this.client, urlOrId); }
