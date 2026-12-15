@@ -763,7 +763,30 @@ export async function getStreamUrls(client, videoId, options = {}) {
   `. Check whether your server's IP has been blocked by YouTube, or make sure Vivid is up to date: https://github.com/TeamVivid/Vivid`;
   return result;
 }
-
+export async function getItag18Fallback(client, videoId) {
+  const errors = [];
+  const hasItag18 = (r) => !!(r && !r.error && (r.combinedStreams || []).some((x) => x && x.url));
+  try {
+    const res = await extractJsClient(client, videoId, 'mweb', false);
+    if (hasItag18(res)) return res;
+    errors.push('MWEB: no combined stream');
+  } catch (e) {
+    errors.push(`MWEB: ${e.message}`);
+  }
+  try {
+    const raw = await client.reelPlayer(videoId);
+    if (isUsableStreamingData(raw)) {
+      const res = parseInnertubeResult(raw, videoId, 'ANDROID_REEL');
+      if (hasItag18(res)) return res;
+    }
+    errors.push('ANDROID_REEL: no combined stream');
+  } catch (e) {
+    errors.push(`ANDROID_REEL: ${e.message}`);
+  }
+  const result = buildEmptyResult(videoId);
+  result.error = `Fallback (mweb, android_reel) failed: ${errors.join('; ')}`;
+  return result;
+}
 export async function getBestAudioUrl(client, videoId) {
   const streams = await getStreamUrls(client, videoId);
   if (streams.error) throw new Error(streams.error);
