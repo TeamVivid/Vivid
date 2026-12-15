@@ -215,7 +215,9 @@ function parseInnertubeResult(data, videoId, usedClient, decipherFn = null, poTo
     if (decipherFn) {
       try {
         url = decipherFn(format);
-      } catch {}
+      } catch (e) {
+        if (Number(format.itag) === 18) console.warn('[decipher] itag 18 failed:', e.message);
+      }
     }
     if (!url && format.url) {
       url = decodeURIComponent(format.url);
@@ -763,9 +765,25 @@ export async function getStreamUrls(client, videoId, options = {}) {
   `. Check whether your server's IP has been blocked by YouTube, or make sure Vivid is up to date: https://github.com/TeamVivid/Vivid`;
   return result;
 }
+
 export async function getItag18Fallback(client, videoId) {
   const errors = [];
   const hasItag18 = (r) => !!(r && !r.error && (r.combinedStreams || []).some((x) => x && x.url));
+  try {
+    const player = await getPlayerCode('mweb', MWEB.userAgent);
+    const raw = await client.mwebPlayer(videoId, { sts: player.sts });
+    const status = raw?.playabilityStatus?.status || 'none';
+    if (isUsableStreamingData(raw)) {
+      const decipherFn = (fmt) => decipherStream('mweb', player.code, fmt, '', 'mweb', false);
+      const res = parseInnertubeResult(raw, videoId, 'MWEB', decipherFn);
+      if (hasItag18(res)) return res;
+      errors.push(`MWEB-PLAIN: status ${status}, no combined stream`);
+    } else {
+      errors.push(`MWEB-PLAIN: status ${status} ${raw?.playabilityStatus?.reason || ''}`.trim());
+    }
+  } catch (e) {
+    errors.push(`MWEB-PLAIN: ${e.message}`);
+  }
   try {
     const res = await extractJsClient(client, videoId, 'mweb', false);
     if (hasItag18(res)) return res;
@@ -787,6 +805,7 @@ export async function getItag18Fallback(client, videoId) {
   result.error = `Fallback (mweb, android_reel) failed: ${errors.join('; ')}`;
   return result;
 }
+
 export async function getBestAudioUrl(client, videoId) {
   const streams = await getStreamUrls(client, videoId);
   if (streams.error) throw new Error(streams.error);
