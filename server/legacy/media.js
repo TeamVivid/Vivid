@@ -38,17 +38,18 @@ let jobs = 0;
 export async function getItag18Info(extractor, id) {
   const hit = cache.get(id);
   if (hit && hit.exp > Date.now()) return hit;
-  const s = await extractor.getStreamUrls(id, {});
-  const list = (s && s.combinedStreams) || [];
-  const f = list.find((x) => Number(x.itag) === 18) || list[0];
-  if (!f || !f.url) throw new Error((s && s.error) || 'No combined (itag 18) stream available');
-  let duration = (Number(s.duration) || 0) / 1000;
-  if (!duration && f.approxDurationMs) duration = Number(f.approxDurationMs) / 1000;
-  const info = { url: f.url, duration, exp: Date.now() + 10 * 60 * 1000 };
-  cache.set(id, info);
-  if (cache.size > 100) cache.delete(cache.keys().next().value);
-  return info;
+const pick = (r) => {
+  const l = (r && r.combinedStreams) || [];
+  return { s: r, f: l.find((x) => Number(x.itag) === 18 && x.url) || l.find((x) => x && x.url) };
+};
+let { s, f } = pick(await extractor.getStreamUrls(id, {}).catch((e) => ({ error: e.message })));
+if (!f && typeof extractor.getItag18Fallback === 'function') {
+  const firstErr = s && s.error;
+  const fb = pick(await extractor.getItag18Fallback(id).catch((e) => ({ error: e.message })));
+  if (fb.f) ({ s, f } = fb);
+  else console.warn('[media] itag18 failed for', id, '|', firstErr, '|', fb.s && fb.s.error);
 }
+if (!f || !f.url) throw new Error((s && s.error) || 'No combined (itag 18) stream available');
 export const getItag18 = async (extractor, id) => (await getItag18Info(extractor, id)).url;
 
 export const proxyStreamPath = (url) => '/api/v1/proxy/stream?url=' + q(url);
