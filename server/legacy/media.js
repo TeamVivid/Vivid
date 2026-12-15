@@ -67,7 +67,7 @@ export const getItag18 = async (extractor, id) => (await getItag18Info(extractor
 export const proxyStreamPath = (url) => '/api/v1/proxy/stream?url=' + q(url);
 
 const MERGE_ON = process.env.VIVID_MERGE_FALLBACK !== '0';
-const MERGE_FRAG = process.env.VIVID_MERGE_FRAG === '1';
+const MERGE_WAIT = process.env.VIVID_MERGE_WAIT === '1';
 const MERGE_PREFIX = 'vivid-mp4-';
 const MERGE_TTL = 30 * 60 * 1000;
 const MERGE_MAX_FILES = 20;
@@ -87,15 +87,6 @@ function pickMergeStreams(st) {
   const audio = (aac.length ? aac : auds).slice().sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0];
   return { video, audio };
 }
-function sizeBoundFor(st, video, audio, copy) {
-  const vl = Number(video.contentLength) || 0;
-  const al = Number(audio.contentLength) || 0;
-  if (copy && vl && al) return Math.ceil((vl + al) * 1.03) + 262144;
-  const dur = (Number(st.duration) || Number(video.approxDurationMs) || 0) / 1000;
-  if (!dur) return 0;
-  return Math.ceil(dur * (1200000 + 96000) / 8 * 1.05) + 524288;
-}
-
 function startMerge(id, st) {
   const pick = pickMergeStreams(st);
   if (!pick) throw new Error('No video/audio streams to merge');
@@ -103,20 +94,19 @@ function startMerge(id, st) {
   if (jobs >= MAX_JOBS) throw new Error('Too many encodes running, try again in a moment');
   const vCopy = /avc1/.test(video.mimeType || '') && Number(video.height) === 360;
   const aCopy = /mp4a/.test(audio.mimeType || '');
-  const total = MERGE_FRAG ? sizeBoundFor(st, video, audio, vCopy && aCopy) : 0;
   const vArgs = vCopy ? ['-c:v', 'copy'] : [
     '-vf', 'scale=-2:360', '-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'main',
     '-pix_fmt', 'yuv420p', '-crf', '26', '-maxrate', '1200k', '-bufsize', '2400k'];
   const aArgs = aCopy ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '96k', '-ar', '44100', '-ac', '2'];
   const file = join(tmpdir(), MERGE_PREFIX + id + '-' + randomBytes(4).toString('hex') + '.mp4');
   const inp = (u) => `http://127.0.0.1:${PORT()}${proxyStreamPath(u)}`;
-  const mux = total
-    ? ['-movflags', 'frag_keyframe+empty_moov+default_base_moof']
-    : ['-movflags', '+faststart'];
+  const mux = MERGE_WAIT
+    ? ['-movflags', '+faststart']
+    : ['-movflags', 'frag_keyframe+empty_moov+default_base_moof'];
   const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
     '-i', inp(video.url), '-i', inp(audio.url), '-map', '0:v:0', '-map', '1:a:0',
     ...vArgs, ...aArgs, '-shortest', ...mux, '-f', 'mp4', file];
-  const entry = { file, total, done: false, actual: 0, error: null, exp: Date.now() + MERGE_TTL };
+  const entry = { file, stream: !MERGE_WAIT, done: false, actual: 0, error: null, exp: Date.now() + MERGE_TTL };
   let resolveP; let rejectP;
   entry.promise = new Promise((rs, rj) => { resolveP = rs; rejectP = rj; });
   entry.promise.catch(() => {});
@@ -134,7 +124,6 @@ function startMerge(id, st) {
     try {
       const size = (await fsp.stat(file)).size;
       if (code !== 0 || !size) throw new Error(err || 'merge failed');
-      if (entry.total && size > entry.total) console.warn('[merge] output larger than declared size', id, size, entry.total);
       entry.actual = size;
       entry.done = true;
       entry.exp = Date.now() + MERGE_TTL;
@@ -159,68 +148,39 @@ function getMerged(id, st) {
   return entry;
 }
 function serveGrowing(req, res, entry, id) {
-  const total = entry.total;
-  let start = 0;
-  let end = total - 1;
-  let status = 200;
-  const m = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || '').trim());
-  if (m && (m[1] || m[2])) {
-    if (m[1] === '') start = Math.max(0, total - Number(m[2]));
-    else { start = Number(m[1]); if (m[2]) end = Math.min(end, Number(m[2])); }
-    if (start > end || start >= total) {
-      res.writeHead(416, { 'Content-Range': `bytes */${total}` });
-      return res.end();
-    }
-    status = 206;
-  }
-  const headers = {
+  res.writeHead(200, {
     'Content-Type': 'video/mp4',
-    'Content-Length': String(end - start + 1),
-    'Accept-Ranges': 'bytes',
+    'Accept-Ranges': 'none',
     'Cache-Control': 'no-store',
     'Content-Disposition': `inline; filename="${id}.mp4"`,
-  };
-  if (status === 206) headers['Content-Range'] = `bytes ${start}-${end}/${total}`;
-  res.writeHead(status, headers);
+  });
   if (req.method === 'HEAD') return res.end();
   let closed = false;
   res.on('close', () => { closed = true; });
   (async () => {
     let fh = null;
     try {
-      let pos = start;
+      let pos = 0;
       for (let i = 0; !fh && !closed; i++) {
         try { fh = await fsp.open(entry.file, 'r'); } catch (e) {
-          if (entry.error || i > 600) throw e;
+          if (entry.error || i > 1200) throw e;
           await sleep(50);
         }
       }
-      while (!closed && pos <= end) {
+      while (!closed) {
         if (entry.error) throw entry.error;
-        const avail = entry.done ? Math.min(entry.actual, total) : (await fh.stat()).size;
-        let chunk = null;
+        const avail = entry.done ? entry.actual : (await fh.stat()).size;
         if (pos < avail) {
-          const n = Math.min(avail - pos, end - pos + 1, 256 * 1024);
-          const buf = Buffer.allocUnsafe(n);
-          const { bytesRead } = await fh.read(buf, 0, n, pos);
-          if (bytesRead) chunk = buf.subarray(0, bytesRead);
+          const buf = Buffer.allocUnsafe(Math.min(avail - pos, 256 * 1024));
+          const { bytesRead } = await fh.read(buf, 0, buf.length, pos);
+          if (!bytesRead) { await sleep(40); continue; }
+          pos += bytesRead;
+          if (!res.write(buf.subarray(0, bytesRead)) && !closed) await new Promise((r) => { res.once('drain', r); res.once('close', r); });
         } else if (entry.done) {
-          const off = pos - entry.actual;
-          const padLen = total - entry.actual;
-          const n = Math.min(end - pos + 1, 64 * 1024);
-          const buf = Buffer.alloc(n);
-          if (padLen >= 8) {
-            for (let i = 0; i < n; i++) {
-              const o = off + i;
-              if (o < 4) buf[i] = (padLen >>> (8 * (3 - o))) & 255;
-              else if (o < 8) buf[i] = 'free'.charCodeAt(o - 4);
-            }
-          }
-          chunk = buf;
+          break;
+        } else {
+          await sleep(40);
         }
-        if (!chunk) { await sleep(40); continue; }
-        pos += chunk.length;
-        if (!res.write(chunk) && !closed) await new Promise((r) => { res.once('drain', r); res.once('close', r); });
       }
       if (!closed) res.end();
     } catch (e) {
@@ -241,7 +201,7 @@ router.get('/media/:file', async (req, res) => {
     if (!MERGE_ON || !e.streams) return res.status(502).send(e.message);
     try {
       const entry = getMerged(id, e.streams);
-      if (entry.total) return serveGrowing(req, res, entry, id);
+      if (entry.stream) return serveGrowing(req, res, entry, id);
       const file = await entry.promise;
       res.sendFile(file, {
         acceptRanges: true, etag: false, lastModified: false,
