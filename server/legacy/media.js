@@ -67,12 +67,10 @@ export const getItag18 = async (extractor, id) => (await getItag18Info(extractor
 export const proxyStreamPath = (url) => '/api/v1/proxy/stream?url=' + q(url);
 
 const MERGE_ON = process.env.VIVID_MERGE_FALLBACK !== '0';
-const MERGE_WAIT = process.env.VIVID_MERGE_WAIT === '1';
 const MERGE_PREFIX = 'vivid-mp4-';
 const MERGE_TTL = 30 * 60 * 1000;
 const MERGE_MAX_FILES = 20;
 const merged = new Map();
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function pickMergeStreams(st) {
   const vids = (st && st.videoStreams) || [];
@@ -99,14 +97,12 @@ function startMerge(id, st) {
     '-pix_fmt', 'yuv420p', '-crf', '26', '-maxrate', '1200k', '-bufsize', '2400k'];
   const aArgs = aCopy ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '96k', '-ar', '44100', '-ac', '2'];
   const file = join(tmpdir(), MERGE_PREFIX + id + '-' + randomBytes(4).toString('hex') + '.mp4');
-  const inp = (u) => `http://127.0.0.1:${PORT()}${proxyStreamPath(u)}`;
-  const mux = MERGE_WAIT
-    ? ['-movflags', '+faststart']
-    : ['-movflags', 'frag_keyframe+empty_moov+default_base_moof'];
+  const inp = (u) => `http://127.0.0.1:${PORT()}${proxyStreamPath(u)}&title=${id}`;
+  const mux = ['-movflags', '+faststart'];
   const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
     '-i', inp(video.url), '-i', inp(audio.url), '-map', '0:v:0', '-map', '1:a:0',
     ...vArgs, ...aArgs, '-shortest', ...mux, '-f', 'mp4', file];
-  const entry = { file, stream: !MERGE_WAIT, done: false, actual: 0, error: null, exp: Date.now() + MERGE_TTL };
+  const entry = { file, done: false, actual: 0, error: null, exp: Date.now() + MERGE_TTL };
   let resolveP; let rejectP;
   entry.promise = new Promise((rs, rj) => { resolveP = rs; rejectP = rj; });
   entry.promise.catch(() => {});
@@ -147,50 +143,6 @@ function getMerged(id, st) {
   }
   return entry;
 }
-function serveGrowing(req, res, entry, id) {
-  res.writeHead(200, {
-    'Content-Type': 'video/mp4',
-    'Accept-Ranges': 'none',
-    'Cache-Control': 'no-store',
-    'Content-Disposition': `inline; filename="${id}.mp4"`,
-  });
-  if (req.method === 'HEAD') return res.end();
-  let closed = false;
-  res.on('close', () => { closed = true; });
-  (async () => {
-    let fh = null;
-    try {
-      let pos = 0;
-      for (let i = 0; !fh && !closed; i++) {
-        try { fh = await fsp.open(entry.file, 'r'); } catch (e) {
-          if (entry.error || i > 1200) throw e;
-          await sleep(50);
-        }
-      }
-      while (!closed) {
-        if (entry.error) throw entry.error;
-        const avail = entry.done ? entry.actual : (await fh.stat()).size;
-        if (pos < avail) {
-          const buf = Buffer.allocUnsafe(Math.min(avail - pos, 256 * 1024));
-          const { bytesRead } = await fh.read(buf, 0, buf.length, pos);
-          if (!bytesRead) { await sleep(40); continue; }
-          pos += bytesRead;
-          if (!res.write(buf.subarray(0, bytesRead)) && !closed) await new Promise((r) => { res.once('drain', r); res.once('close', r); });
-        } else if (entry.done) {
-          break;
-        } else {
-          await sleep(40);
-        }
-      }
-      if (!closed) res.end();
-    } catch (e) {
-      res.destroy();
-    } finally {
-      if (fh) fh.close().catch(() => {});
-    }
-  })();
-}
-
 router.get('/media/:file', async (req, res) => {
   const id = String(req.params.file).replace(/\.mp4$/, '');
   if (!isVideoId(id)) return res.status(400).send('Bad id');
@@ -201,7 +153,6 @@ router.get('/media/:file', async (req, res) => {
     if (!MERGE_ON || !e.streams) return res.status(502).send(e.message);
     try {
       const entry = getMerged(id, e.streams);
-      if (entry.stream) return serveGrowing(req, res, entry, id);
       const file = await entry.promise;
       res.sendFile(file, {
         acceptRanges: true, etag: false, lastModified: false,
