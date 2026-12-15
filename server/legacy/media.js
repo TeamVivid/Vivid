@@ -21,7 +21,7 @@ import { Router } from 'express';
 import { spawn } from 'child_process';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { createReadStream, promises as fsp } from 'fs';
+import { createReadStream, promises as fsp, existsSync } from 'fs';
 import { randomBytes } from 'crypto';
 import { isVideoId, q } from './html.js';
 import { pipeLocal } from './pipe.js';
@@ -42,14 +42,19 @@ export async function getItag18Info(extractor, id) {
     const l = (r && r.combinedStreams) || [];
     return { s: r, f: l.find((x) => Number(x.itag) === 18 && x.url) || l.find((x) => x && x.url) };
   };
-  let { s, f } = pick(await extractor.getStreamUrls(id, {}).catch((e) => ({ error: e.message })));
+  const primary = await extractor.getStreamUrls(id, {}).catch((e) => ({ error: e.message }));
+  let { s, f } = pick(primary);
   if (!f && typeof extractor.getItag18Fallback === 'function') {
     const firstErr = s && s.error;
     const fb = pick(await extractor.getItag18Fallback(id).catch((e) => ({ error: e.message })));
     if (fb.f) ({ s, f } = fb);
     else console.warn('[media] itag18 failed for', id, '|', firstErr, '|', fb.s && fb.s.error);
   }
-  if (!f || !f.url) throw new Error((s && s.error) || 'No combined (itag 18) stream available');
+  if (!f || !f.url) {
+    const err = new Error((s && s.error) || 'No combined (itag 18) stream available');
+    err.streams = primary;
+    throw err;
+  }
   let duration = (Number(s.duration) || 0) / 1000;
   if (!duration && f.approxDurationMs) duration = Number(f.approxDurationMs) / 1000;
   const info = { url: f.url, duration, exp: Date.now() + 10 * 60 * 1000 };
@@ -61,14 +66,101 @@ export const getItag18 = async (extractor, id) => (await getItag18Info(extractor
 
 export const proxyStreamPath = (url) => '/api/v1/proxy/stream?url=' + q(url);
 
+const MERGE_ON = process.env.VIVID_MERGE_FALLBACK !== '0';
+const MERGE_PREFIX = 'vivid-mp4-';
+const MERGE_TTL = 30 * 60 * 1000;
+const MERGE_MAX_FILES = 20;
+const merged = new Map();
+
+function pickMergeStreams(st) {
+  const vids = (st && st.videoStreams) || [];
+  const auds = (st && st.audioStreams) || [];
+  if (!vids.length || !auds.length) return null;
+  const h = (v) => Number(v.height) || 0;
+  const avc = vids.filter((v) => /avc1/.test(v.mimeType || ''));
+  const pool = avc.length ? avc : vids;
+  const video = pool.find((v) => h(v) === 360) ||
+    [...pool].sort((a, b) => Math.abs(h(a) - 360) - Math.abs(h(b) - 360) || h(b) - h(a))[0];
+  const aac = auds.filter((a) => /mp4a/.test(a.mimeType || ''));
+  const audio = (aac.length ? aac : auds).slice().sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0];
+  return { video, audio };
+}
+
+function buildMerge(id, st) {
+  const pick = pickMergeStreams(st);
+  if (!pick) return Promise.reject(new Error('No video/audio streams to merge'));
+  const { video, audio } = pick;
+  const vCopy = /avc1/.test(video.mimeType || '') && Number(video.height) === 360;
+  const aCopy = /mp4a/.test(audio.mimeType || '');
+  const vArgs = vCopy ? ['-c:v', 'copy'] : [
+    '-vf', 'scale=-2:360', '-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'main',
+    '-pix_fmt', 'yuv420p', '-crf', '26', '-maxrate', '1200k', '-bufsize', '2400k'];
+  const aArgs = aCopy ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '96k', '-ar', '44100', '-ac', '2'];
+  const final = join(tmpdir(), MERGE_PREFIX + id + '.mp4');
+  const part = final + '.' + randomBytes(4).toString('hex') + '.part';
+  const inp = (u) => `http://127.0.0.1:${PORT()}${proxyStreamPath(u)}`;
+  const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y',
+    '-i', inp(video.url), '-i', inp(audio.url), '-map', '0:v:0', '-map', '1:a:0',
+    ...vArgs, ...aArgs, '-shortest', '-movflags', '+faststart', '-f', 'mp4', part];
+  return new Promise((resolve, reject) => {
+    if (jobs >= MAX_JOBS) return reject(new Error('Too many encodes running, try again in a moment'));
+    jobs++;
+    let ff;
+    let err = '';
+    try { ff = spawn(FFMPEG, args, { stdio: ['ignore', 'ignore', 'pipe'] }); } catch (e) { jobs--; return reject(new Error('ffmpeg missing')); }
+    const kill = setTimeout(() => { try { ff.kill('SIGKILL'); } catch (e) {} }, 15 * 60 * 1000);
+    ff.stderr.on('data', (d) => { err = String(d).trim().split('\n')[0]; console.warn('[merge]', err); });
+    ff.on('error', () => { clearTimeout(kill); jobs--; reject(new Error('ffmpeg missing')); });
+    ff.on('close', async (code) => {
+      clearTimeout(kill);
+      jobs--;
+      try {
+        const st2 = await fsp.stat(part);
+        if (code !== 0 || !st2.size) throw new Error(err || 'merge failed');
+        await fsp.rename(part, final);
+        resolve(final);
+      } catch (e) {
+        fsp.unlink(part).catch(() => {});
+        reject(e);
+      }
+    });
+  });
+}
+
+function getMerged(id, st) {
+  const now = Date.now();
+  for (const [k, v] of merged) if (v.exp < now && v.file) { merged.delete(k); fsp.unlink(v.file).catch(() => {}); }
+  const hit = merged.get(id);
+  if (hit && (!hit.file || existsSync(hit.file))) return hit.promise;
+  const entry = { file: null, exp: now + MERGE_TTL };
+  entry.promise = buildMerge(id, st).then((f) => { entry.file = f; entry.exp = Date.now() + MERGE_TTL; return f; },
+    (e) => { merged.delete(id); throw e; });
+  merged.set(id, entry);
+  while (merged.size > MERGE_MAX_FILES) {
+    const [k, v] = merged.entries().next().value;
+    merged.delete(k);
+    if (v.file) fsp.unlink(v.file).catch(() => {});
+  }
+  return entry.promise;
+}
+
 router.get('/media/:file', async (req, res) => {
   const id = String(req.params.file).replace(/\.mp4$/, '');
   if (!isVideoId(id)) return res.status(400).send('Bad id');
   try {
     const url = await getItag18(req.extractor, id);
-    pipeLocal(Number(process.env.PORT) || 3067, proxyStreamPath(url), req, res, { filename: id + '.mp4' });
+    return pipeLocal(PORT(), proxyStreamPath(url), req, res, { filename: id + '.mp4' });
   } catch (e) {
-    res.status(502).send(e.message);
+    if (!MERGE_ON || !e.streams) return res.status(502).send(e.message);
+    try {
+      const file = await getMerged(id, e.streams);
+      res.sendFile(file, {
+        acceptRanges: true, etag: false, lastModified: false,
+        headers: { 'Content-Type': 'video/mp4', 'Cache-Control': 'no-store', 'Content-Disposition': `inline; filename="${id}.mp4"` },
+      }, (err) => { if (err && !res.headersSent) res.status(502).send('Stream failed'); });
+    } catch (e2) {
+      res.status(e2.message.startsWith('Too many') ? 503 : 502).send(e.message + ' | merge: ' + e2.message);
+    }
   }
 });
 
@@ -211,7 +303,7 @@ router.get('/avi/:file', async (req, res) => {
   });
 });
 
-fsp.readdir(tmpdir()).then((names) => Promise.all(names.filter((n) => n.startsWith(TMP_PREFIX)).map(async (n) => {
+fsp.readdir(tmpdir()).then((names) => Promise.all(names.filter((n) => n.startsWith(TMP_PREFIX) || n.startsWith(MERGE_PREFIX)).map(async (n) => {
   try { const p = join(tmpdir(), n); if (Date.now() - (await fsp.stat(p)).mtimeMs > 3600000) await fsp.unlink(p); } catch (e) {}
 }))).catch(() => {});
 
