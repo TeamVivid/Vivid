@@ -28,8 +28,8 @@ const CHUNK_SIZE = 10 * 1024 * 1024;
 const REDIRECTOR_HOST = 'redirector.googlevideo.com';
 const CONNECT_ERRORS = ['ETIMEDOUT', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH'];
 
-const browserHttpsAgent = new https.Agent({
-  family: 4,
+const makeBrowserAgent = (family) => new https.Agent({
+  family,
   keepAlive: true,
   maxSockets: 64,
   ciphers: [
@@ -52,6 +52,10 @@ const browserHttpsAgent = new https.Agent({
   minVersion: 'TLSv1.2',
   maxVersion: 'TLSv1.3'
 });
+
+const browserHttpsAgent = makeBrowserAgent(4);
+const browserHttpsAgent6 = makeBrowserAgent(6);
+const agentForUrl = (u) => (decodeURIComponent(u.searchParams.get('ip') || '').includes(':') ? browserHttpsAgent6 : browserHttpsAgent);
 
 function nextFallbackUrl(url, triedHosts) {
   const next = new URL(url);
@@ -201,7 +205,7 @@ router.get('/stream', async (req, res) => {
 
     const controller = new AbortController();
     res.on('close', () => controller.abort());
-    const agent = getProxyAgent() || browserHttpsAgent;
+    const agent = getProxyAgent() || agentForUrl(parsedUrl);
 
     let location = parsedUrl.toString();
     let headResponse;
@@ -224,6 +228,7 @@ router.get('/stream', async (req, res) => {
       }
 
       if (r.status === 403) {
+        console.warn('[proxy/stream] 403 from', new URL(location).hostname, 'c=' + (clientType || '-'), 'ip=' + (parsedUrl.searchParams.get('ip') || '-'));
         return res.status(403).json({ error: 'Upstream error' });
       }
 
