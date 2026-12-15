@@ -26,6 +26,7 @@ import { TVHTML5_SIMPLY } from '../../extractor/constants.js';
 const router = Router();
 const CHUNK_SIZE = 10 * 1024 * 1024;
 const REDIRECTOR_HOST = 'redirector.googlevideo.com';
+const FRESH_403_MAX_MS = Number(process.env.VIVID_FRESH_403_MS) || 10000;
 const CONNECT_ERRORS = ['ETIMEDOUT', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH'];
 
 const makeBrowserAgent = (family) => new https.Agent({
@@ -209,6 +210,7 @@ router.get('/stream', async (req, res) => {
 
     let location = parsedUrl.toString();
     let headResponse;
+    let fresh403Waited = 0;
     const triedHosts = new Set([new URL(location).hostname]);
     for (let i = 0; i < 10; i++) {
       let r;
@@ -228,7 +230,14 @@ router.get('/stream', async (req, res) => {
       }
 
       if (r.status === 403) {
-        console.warn('[proxy/stream] 403 from', new URL(location).hostname, 'c=' + (clientType || '-'), 'ip=' + (parsedUrl.searchParams.get('ip') || '-'));
+        if (fresh403Waited < FRESH_403_MAX_MS && !controller.signal.aborted) {
+          const d = Math.min(1000, FRESH_403_MAX_MS - fresh403Waited);
+          fresh403Waited += d;
+          await new Promise((ok) => setTimeout(ok, d));
+          i--;
+          continue;
+        }
+        console.warn('[proxy/stream] 403 from', new URL(location).hostname, 'c=' + (clientType || '-'), 'ip=' + (parsedUrl.searchParams.get('ip') || '-'), 'after ' + fresh403Waited + 'ms');
         return res.status(403).json({ error: 'Upstream error' });
       }
 
