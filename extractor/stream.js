@@ -216,7 +216,8 @@ function parseInnertubeResult(data, videoId, usedClient, decipherFn = null, poTo
       try {
         url = decipherFn(format);
       } catch (e) {
-        if (Number(format.itag) === 18) console.warn('[decipher] itag 18 failed:', e.message);
+        if (Number(format.itag) === 18) console.warn('[decipher] itag 18 failed (' + usedClient + '):', e.message);
+        continue;
       }
     }
     if (!url && format.url) {
