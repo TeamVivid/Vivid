@@ -26,7 +26,7 @@ import { TVHTML5_SIMPLY } from '../../extractor/constants.js';
 const router = Router();
 const CHUNK_SIZE = 10 * 1024 * 1024;
 const REDIRECTOR_HOST = 'redirector.googlevideo.com';
-const FRESH_403_MAX_MS = Number(process.env.VIVID_FRESH_403_MS) || 10000;
+const FRESH_403_MAX_MS = Number(process.env.VIVID_FRESH_403_MS) || 3000;
 const CONNECT_ERRORS = ['ETIMEDOUT', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH'];
 
 const makeBrowserAgent = (family) => new https.Agent({
@@ -581,8 +581,11 @@ router.post('/sabr', rawParser, async (req, res) => {
       headers,
       body: req.body,
     };
-    fetchArgs.agent = getProxyAgent() || browserHttpsAgent;
+    fetchArgs.agent = getProxyAgent() || agentForUrl(parsed);
     fetchArgs.redirect = 'manual';
+    const abort = new AbortController();
+    res.on('close', () => abort.abort());
+    fetchArgs.signal = abort.signal;
 
     const triedHosts = new Set([parsed.hostname]);
     let target = finalTargetUrl;
@@ -612,12 +615,15 @@ router.post('/sabr', rawParser, async (req, res) => {
 
     const ct = response.headers.get('content-type') || 'application/vnd.yt-ump';
     res.set('Content-Type', ct);
+    res.set('Cache-Control', 'no-store');
     res.status(response.status);
 
-    const buf = await response.arrayBuffer();
-    res.send(Buffer.from(buf));
+    response.body.on('error', () => res.destroy());
+    response.body.pipe(res);
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    if (e.name === 'AbortError') return;
+    if (!res.headersSent) res.status(500).json({ error: e.message });
+    else res.destroy();
   }
 });
 

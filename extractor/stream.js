@@ -463,6 +463,19 @@ async function getMwebPageInfo() {
   return info;
 }
 
+async function tryVisionOs(client, videoId) {
+  const raw = await client.visionOsPlayer(videoId);
+  const upcoming = parseUpcoming(raw, videoId, 'VISIONOS');
+  if (upcoming) return upcoming;
+  if (isUsableStreamingData(raw)) {
+    const res = parseInnertubeResult(raw, videoId, 'VISIONOS');
+    if (res.videoStreams.length || res.audioStreams.length || res.combinedStreams.length || res.hlsManifestUrl) {
+      return res;
+    }
+  }
+  return null;
+}
+
 export async function extractJsClient(client, videoId, clientKey, trySabr, reloadToken = '') {
   if (client?.initPromise) {
     try { await client.initPromise; } catch {}
@@ -611,15 +624,8 @@ export async function getStreamUrls(client, videoId, options = {}) {
 
   if (isVisionOsRequested) {
     try {
-      const raw = await client.visionOsPlayer(videoId);
-      const upcoming = parseUpcoming(raw, videoId, 'VISIONOS');
-      if (upcoming) return upcoming;
-      if (isUsableStreamingData(raw)) {
-        const res = parseInnertubeResult(raw, videoId, 'VISIONOS');
-        if (res.videoStreams.length || res.audioStreams.length || res.combinedStreams.length || res.hlsManifestUrl) {
-          return res;
-        }
-      }
+      const vRes = await tryVisionOs(client, videoId);
+      if (vRes) return vRes;
     } catch (e) {
       lastError = `VISIONOS failed: ${e.message}`;
     }
@@ -637,15 +643,8 @@ export async function getStreamUrls(client, videoId, options = {}) {
     }
 
     try {
-      const raw = await client.visionOsPlayer(videoId);
-      const upcoming = parseUpcoming(raw, videoId, 'VISIONOS');
-      if (upcoming) return upcoming;
-      if (isUsableStreamingData(raw)) {
-        const res = parseInnertubeResult(raw, videoId, 'VISIONOS');
-        if (res.videoStreams.length || res.audioStreams.length || res.combinedStreams.length || res.hlsManifestUrl) {
-          return res;
-        }
-      }
+      const vRes = await tryVisionOs(client, videoId);
+      if (vRes) return vRes;
     } catch (e) {
       lastError = `VISIONOS failed: ${e.message}`;
     }
@@ -704,6 +703,13 @@ export async function getStreamUrls(client, videoId, options = {}) {
       lastError = `TVHTML5_SIMPLY failed: ${e.message}`;
     }
 
+    try {
+      const vRes = await tryVisionOs(client, videoId);
+      if (vRes) return vRes;
+    } catch (e) {
+      lastError = `VISIONOS failed: ${e.message}`;
+    }
+
     const specialRetries = getSpecialClientRetry();
     for (let i = 0; i <= specialRetries; i++) {
       try {
@@ -714,20 +720,6 @@ export async function getStreamUrls(client, videoId, options = {}) {
       } catch (e) {
         lastError = `MWEB attempt ${i + 1} failed: ${e.message}`;
       }
-    }
-
-    try {
-      const raw = await client.visionOsPlayer(videoId);
-      const upcoming = parseUpcoming(raw, videoId, 'VISIONOS');
-      if (upcoming) return upcoming;
-      if (isUsableStreamingData(raw)) {
-        const res = parseInnertubeResult(raw, videoId, 'VISIONOS');
-        if (res.videoStreams.length || res.audioStreams.length || res.combinedStreams.length || res.hlsManifestUrl) {
-          return res;
-        }
-      }
-    } catch (e) {
-      lastError = `VISIONOS failed: ${e.message}`;
     }
 
     if (hasOAuthFile()) {

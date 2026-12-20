@@ -1,13 +1,13 @@
-import { Agent, setGlobalDispatcher } from 'undici';
+import fetch from 'node-fetch';
 import { JSDOM, VirtualConsole } from 'jsdom';
 import { getCachedItem, setCachedItem } from '../storage.js';
 import { getProxyAgent } from '../proxyManager.js';
 import { getCookieHeader, getAuthHeader } from '../cookies.js';
 import { WEB, MWEB, TVHTML5, TVHTML5_SIMPLY } from '../constants.js';
 
-try {
-  setGlobalDispatcher(new Agent({ maxHeaderSize: 65536 }));
-} catch {}
+const NET_TIMEOUT_MS = 15000;
+const MINT_TIMEOUT_MS = 40000;
+const withTimeout = (args = {}) => ({ ...args, signal: AbortSignal.timeout(NET_TIMEOUT_MS) });
 
 const GOOG_API_KEY = 'AIzaSyDyT5W0Jh49F30Pqqtyfdf7pDLFKLJoAnw';
 const BG_USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36(KHTML, like Gecko)';
@@ -94,7 +94,7 @@ async function getChallenge(clientKey, clientVersion, userAgent, evalInSandbox) 
     const fetchArgs = { headers: tvHdrs };
     if (agent) fetchArgs.agent = agent;
 
-    const res = await fetch('https://www.youtube.com/tv_config?action_get_config=true&client=lb4&theme=cl', fetchArgs);
+    const res = await fetch('https://www.youtube.com/tv_config?action_get_config=true&client=lb4&theme=cl', withTimeout(fetchArgs));
     if (!res.ok) throw new Error(`tv_config failed: ${res.status}`);
     let txt = await res.text();
     if (txt.startsWith(")]}'")) txt = txt.slice(4).trim();
@@ -110,7 +110,7 @@ async function getChallenge(clientKey, clientVersion, userAgent, evalInSandbox) 
     if (!scriptText) {
       const sArgs = {};
       if (agent) sArgs.agent = agent;
-      const scriptRes = await fetch(interpUrl, sArgs);
+      const scriptRes = await fetch(interpUrl, withTimeout(sArgs));
       if (!scriptRes.ok) throw new Error(`Fetch interpreter script failed: ${scriptRes.status}`);
       scriptText = await scriptRes.text();
       await setCachedItem(`bg_interp_${bg.interpreterHash}`, scriptText, 7 * 86400 * 1000);
@@ -141,7 +141,7 @@ async function getChallenge(clientKey, clientVersion, userAgent, evalInSandbox) 
         }
       };
       if (agent) pageFetchArgs.agent = agent;
-      const pageRes = await fetch('https://www.youtube.com', pageFetchArgs);
+      const pageRes = await fetch('https://www.youtube.com', withTimeout(pageFetchArgs));
       if (pageRes.ok) {
         const pageHtml = await pageRes.text();
         const ytcfgMatch = pageHtml.match(/ytcfg\.set\(({.+?})\);/s);
@@ -157,7 +157,7 @@ async function getChallenge(clientKey, clientVersion, userAgent, evalInSandbox) 
             if (!scriptText) {
               const sArgs = {};
               if (agent) sArgs.agent = agent;
-              const scriptRes = await fetch(interpUrl, sArgs);
+              const scriptRes = await fetch(interpUrl, withTimeout(sArgs));
               if (scriptRes.ok) {
                 scriptText = await scriptRes.text();
                 await setCachedItem(`bg_interp_${bg.interpreterHash}`, scriptText, 7 * 86400 * 1000);
@@ -208,7 +208,7 @@ async function getChallenge(clientKey, clientVersion, userAgent, evalInSandbox) 
   };
   if (agent) fetchArgs.agent = agent;
 
-  const attRes = await fetch(`${origin}/youtubei/v1/att/get?prettyPrint=false`, fetchArgs);
+  const attRes = await fetch(`${origin}/youtubei/v1/att/get?prettyPrint=false`, withTimeout(fetchArgs));
   if (!attRes.ok) throw new Error(`att/get failed: ${attRes.status}`);
   const attData = await attRes.json();
   const bg = attData.bgChallenge;
@@ -219,7 +219,7 @@ async function getChallenge(clientKey, clientVersion, userAgent, evalInSandbox) 
   if (!scriptText) {
     const sArgs = {};
     if (agent) sArgs.agent = agent;
-    const scriptRes = await fetch(interpUrl, sArgs);
+    const scriptRes = await fetch(interpUrl, withTimeout(sArgs));
     if (!scriptRes.ok) throw new Error(`Fetch interpreter script failed: ${scriptRes.status}`);
     scriptText = await scriptRes.text();
     await setCachedItem(`bg_interp_${bg.interpreterHash}`, scriptText, 7 * 86400 * 1000);
@@ -244,7 +244,13 @@ function serializeMint(fn) {
 }
 
 export function mintCynTokens(...args) {
-  return serializeMint(() => mintCynTokens0(...args));
+  return serializeMint(() => {
+    let timer;
+    const guard = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('PO token minting timed out')), MINT_TIMEOUT_MS);
+    });
+    return Promise.race([mintCynTokens0(...args), guard]).finally(() => clearTimeout(timer));
+  });
 }
 
 async function mintCynTokens0(videoId = '', visitorData = '', options = {}) {
@@ -257,7 +263,7 @@ async function mintCynTokens0(videoId = '', visitorData = '', options = {}) {
 
   const forceRefresh = options.forceRefresh || options.bypassCache;
   const cookieHeader = getCookieHeader() || process.env.YT_COOKIE_HEADER || '';
-  const cacheKey = `cyn_tokens_v9_${clientKey}_${videoId}_${visitorData || 'none'}${cookieHeader ? '_auth' : ''}`;
+  const cacheKey = `cyn_tokens_v10_${clientKey}_${videoId}_${visitorData || 'none'}${cookieHeader ? '_auth' : ''}`;
   const cached = await getCachedItem(cacheKey);
 
   if (!forceRefresh && cached && cached.expiresAt && Date.now() < cached.expiresAt) {
@@ -353,7 +359,7 @@ async function mintCynTokens0(videoId = '', visitorData = '', options = {}) {
     };
     if (agent) itFetchArgs.agent = agent;
 
-    const itRes = await fetch(`${origin}/api/jnn/v1/GenerateIT`, itFetchArgs);
+    const itRes = await fetch(`${origin}/api/jnn/v1/GenerateIT`, withTimeout(itFetchArgs));
     if (!itRes.ok) throw new Error(`GenerateIT failed: ${itRes.status}`);
     const itData = await itRes.json();
     const integrityToken = itData[0];
@@ -389,9 +395,8 @@ async function mintCynTokens0(videoId = '', visitorData = '', options = {}) {
 
     const playerBytes = await minter(toSandboxBytes(new TextEncoder().encode(videoId || visitorData || '')));
     playerCynToken = u8ToBase64(playerBytes, true);
-    if (videoId && !(isTv && visitorData)) {
-      sabrCynToken = playerCynToken;
-    } else if (visitorData) {
+    const bindGvsToVisitor = visitorData && (isTv || !videoId);
+    if (bindGvsToVisitor) {
       const gvsBytes = await minter(toSandboxBytes(new TextEncoder().encode(visitorData)));
       sabrCynToken = u8ToBase64(gvsBytes, true);
     } else {

@@ -97,24 +97,47 @@ function callIn(ctx, fn, thisArg, args, timeout = 2000) {
 }
 
 export function findSigCalls(src) {
-  const re = /([\w$]+)\((\d+),(\d+),([\w$]+)\((\d+),(\d+),[\w$]+\.s\)\)/g;
   const out = [];
+  const layerRe = /([\w$]+)\((\d+),(\d+),/y;
+  const parseChain = (text) => {
+    const layers = [];
+    let pos = 0;
+    for (;;) {
+      layerRe.lastIndex = pos;
+      const m = layerRe.exec(text);
+      if (!m) break;
+      layers.push({ fn: m[1], a: +m[2], b: +m[3] });
+      pos = layerRe.lastIndex;
+    }
+    return layers;
+  };
+  const re = /(?:([\w$]+)=)?((?:[\w$]+\(\d+,\d+,)+)[\w$.]*?\.s\)+/g;
   let m;
   while ((m = re.exec(src))) {
-    out.push({ fn: m[1], a: +m[2], b: +m[3], pre: m[4], pa: +m[5], pb: +m[6], pos: m.index });
+    let layers = parseChain(m[2]);
+    if (!layers.length) continue;
+    if (m[1]) {
+      const v = m[1].replace(/\$/g, '\\$');
+      const tail = src.slice(m.index + m[0].length, m.index + m[0].length + 200);
+      const wrap = tail.match(new RegExp('([\\w$]+)\\((\\d+),(\\d+),' + v + '\\)'));
+      if (wrap) layers = [{ fn: wrap[1], a: +wrap[2], b: +wrap[3] }, ...layers];
+    }
+    out.push({ layers, pos: m.index });
   }
   return out;
 }
 
 export function makeSigDecoder(p) {
   const calls = findSigCalls(p.src);
-  if (!calls.length) throw new Error('Signature call (…(a,b,X(c,d,k.s))) not found');
-  const c = calls[0];
-  const fn = p.ev(c.fn);
-  const pre = p.ev(c.pre);
-  const decode = (s) => callIn(p.ctx, fn, undefined, [c.a, c.b, callIn(p.ctx, pre, undefined, [c.pa, c.pb, s])]);
-  decode.info = `${c.fn}(${c.a},${c.b},${c.pre}(${c.pa},${c.pb},s))`;
-  return decode;
+  if (!calls.length) throw new Error('Signature call chain (…(a,b,X(c,d,k.s))) not found');
+  for (const c of calls) {
+    const fns = c.layers.map((l) => ({ ...l, f: p.ev(l.fn) })).reverse();
+    if (fns.some((l) => typeof l.f !== 'function')) continue;
+    const decode = (s) => fns.reduce((acc, l) => callIn(p.ctx, l.f, undefined, [l.a, l.b, acc]), s);
+    decode.info = c.layers.map((l) => `${l.fn}(${l.a},${l.b},`).join('') + 's' + ')'.repeat(c.layers.length);
+    return decode;
+  }
+  throw new Error('Signature call chain found but its functions are not callable');
 }
 
 export function parseTable(src) {
@@ -217,6 +240,42 @@ export function findUrlCtor(p) {
   return null;
 }
 
+
+export function findPlayerUrlClass(p) {
+  const m = p.src.match(/new ([\w$.]+)\(([\w$]+)\.url,!0\);if\(\2\.s\)\{var ([\w$]+)=[\w$]+,([\w$]+)=\2\.sp,[\w$]+=[^;]*;\3\[([\w$.]+)\[(\d+)\]\]\(/);
+  if (!m) return null;
+  let Cls;
+  let setName;
+  try {
+    Cls = p.ev(m[1]);
+    setName = p.ev(`${m[5]}[${m[6]}]`);
+  } catch {
+    return null;
+  }
+  if (typeof Cls !== 'function' || typeof setName !== 'string' || !Cls.prototype) return null;
+
+  const build = (rawUrl) => {
+    p.ctx.__C = Cls;
+    p.ctx.__u = rawUrl;
+    return vm.runInContext('new __C(__u, true)', p.ctx, { timeout: 3000 });
+  };
+
+  const others = Object.getOwnPropertyNames(Cls.prototype)
+    .filter((name) => !['constructor', 'get', 'clone', setName].includes(name) && typeof Cls.prototype[name] === 'function');
+  if (others.length !== 1) return null;
+  const strName = others[0];
+
+  const run = (rawUrl, sp, s, sigDec) => {
+    const u = build(rawUrl);
+    if (s) {
+      if (!sigDec) throw new Error('signature decoder unavailable');
+      u[setName](sp || 'sig', sigDec(s));
+    }
+    return u[strName]();
+  };
+  run.info = `new ${m[1]}(url,true) -> .${setName}(sp, sig) -> .${strName}()`;
+  return run;
+}
 
 export function findStringTable(src) {
   const re = /([\w$.]+)=(['"])((?:(?!\2)[^\\]|\\.)*)\2\.split\((['"])(.{1,3}?)\4\)/g;
@@ -496,15 +555,15 @@ export function withPot(url, poToken) {
 
 export function getSignatureTimestamp(playerCode) {
   const patterns = [
-    /signatureTimestamp[=:]\s*(\d+)/,
-    /sts[=:]\s*(\d+)/,
-    /playbackSignatureTimestamp[=:]\s*(\d+)/,
+    /signatureTimestamp["']?\s*[:=]\s*(\d{4,6})\b/,
+    /playbackSignatureTimestamp["']?\s*[:=]\s*(\d{4,6})\b/,
+    /\bsts["']?\s*[:=]\s*(\d{4,6})\b/,
   ];
   for (const p of patterns) {
     const m = p.exec(playerCode);
     if (m) return parseInt(m[1], 10);
   }
-  return 19800;
+  return 20802;
 }
 
 export function getPlayerEngine(playerKeyIn, playerCode) {
@@ -539,6 +598,42 @@ export function getPlayerEngine(playerKeyIn, playerCode) {
           const ver = resolveClientVersion(cc);
           if (ver) u.searchParams.set('cver', ver);
           out = u.toString();
+        }
+        return out;
+      }
+    };
+    playerCache.set(playerKey, engine);
+    return engine;
+  }
+
+  let classRun = null;
+  try {
+    classRun = findPlayerUrlClass(player);
+  } catch {}
+  if (classRun) {
+    let sigDec = null;
+    let nDec = null;
+    const getSigDec = () => (sigDec ||= makeSigDecoder(player));
+    engine = {
+      player,
+      urlCtor: null,
+      urlClass: classRun,
+      getSig: getSigDec,
+      getN: () => (nDec ||= makeNDecoder(player)),
+      sts: getSignatureTimestamp(playerCode),
+      decipher(urlOrCipher) {
+        const isCipher = urlOrCipher.includes('&url=') || urlOrCipher.startsWith('s=') || urlOrCipher.startsWith('url=');
+        const c = isCipher ? parseCipher(urlOrCipher) : { url: urlOrCipher, s: null, sp: null };
+        const sig = c.s ? getSigDec() : null;
+        let out = classRun(c.url, c.sp, c.s, sig);
+        const u = new URL(out);
+        const cc = u.searchParams.get('c');
+        if (cc && !u.searchParams.get('cver')) {
+          const ver = resolveClientVersion(cc);
+          if (ver) {
+            u.searchParams.set('cver', ver);
+            out = u.toString();
+          }
         }
         return out;
       }
@@ -613,6 +708,7 @@ export default {
   topLevelFunctions,
   makeNDecoder,
   findUrlCtor,
+  findPlayerUrlClass,
   decipherWithUrlCtor,
   parseCipher,
   finishUrl,

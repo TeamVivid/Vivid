@@ -36,8 +36,8 @@ const SOLVER_VARIANTS = [
 ];
 
 const IAS_VARIANT = 'player_ias.vflset/en_US/base.js';
-const usesIas = (clientKey) => clientKey === 'mweb' || clientKey === 'web' || clientKey === 'tv_simply';
-const variantsFor = (clientKey) => (usesIas(clientKey) ? [IAS_VARIANT, ...SOLVER_VARIANTS] : SOLVER_VARIANTS);
+const usesIas = () => true;
+const variantsFor = () => [IAS_VARIANT, ...SOLVER_VARIANTS];
 
 let playerIdCache = null;
 
@@ -68,7 +68,7 @@ async function discoverPlayerId(clientKey = 'web', userAgent = null) {
 
 export async function discoverPlayerJsPath(clientKey = 'mweb', userAgent = null) {
   const id = await discoverPlayerId(clientKey, userAgent);
-  if (id) return `/s/player/${id}/${SOLVER_VARIANTS[0]}`;
+  if (id) return `/s/player/${id}/${IAS_VARIANT}`;
   return (CLIENT_PAGES[clientKey] || CLIENT_PAGES.mweb).defaultPath;
 }
 
@@ -98,6 +98,7 @@ async function loadPlayerCode(id, clientKey, userAgent, cacheKey) {
       const res = await fetch(fullUrl, fetchArgs);
       if (!res.ok) throw new Error(`Fetch player js failed (${res.status}): ${fullUrl}`);
       const code = await res.text();
+      if (code.length < 100000 || !/_yt_player|\.call\(this\)/.test(code)) throw new Error(`Unexpected player js payload (${code.length} bytes): ${fullUrl}`);
       const sts = getSignatureTimestamp(code);
       const result = { code, url: fullUrl, path: jsPath, sts, playerId: id };
       playerCache.set(cacheKey, { result, expires: Date.now() + PLAYER_TTL });
@@ -109,9 +110,9 @@ async function loadPlayerCode(id, clientKey, userAgent, cacheKey) {
   throw lastErr || new Error('Could not load player js');
 }
 
-export async function decipherFormat(clientKey, fmt, cynToken = null, clientVersion = null) {
+export async function decipherFormat(clientKey, fmt, cynToken = null) {
   const player = await getPlayerCode(clientKey);
-  return decipherStream(clientKey, player.code, fmt, cynToken, clientVersion);
+  return decipherStream(clientKey, player.code, fmt, cynToken, clientKey);
 }
 
 export default {

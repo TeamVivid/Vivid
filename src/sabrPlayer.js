@@ -44,6 +44,15 @@ function generateCpn() {
 
 function varint(n) {
   const out = [];
+  if (n < 0) {
+    let b = BigInt.asUintN(64, BigInt(Math.trunc(n)));
+    while (b > 127n) {
+      out.push(Number(b & 127n) | 0x80);
+      b >>= 7n;
+    }
+    out.push(Number(b));
+    return Uint8Array.from(out);
+  }
   while (n > 127) {
     out.push((n % 128) | 0x80);
     n = Math.floor(n / 128);
