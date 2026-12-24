@@ -10,7 +10,7 @@ const MINT_TIMEOUT_MS = 40000;
 const withTimeout = (args = {}) => ({ ...args, signal: AbortSignal.timeout(NET_TIMEOUT_MS) });
 
 const GOOG_API_KEY = 'AIzaSyDyT5W0Jh49F30Pqqtyfdf7pDLFKLJoAnw';
-const BG_USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36(KHTML, like Gecko)';
+const BG_USER_AGENT = 'Mozilla/5.0 (PlayStation 4 5.55) AppleWebKit/601.2 (KHTML, like Gecko)';
 
 export function base64ToU8(base64) {
   let mod = base64.replace(/-/g, '+').replace(/_/g, '/');
@@ -263,7 +263,7 @@ async function mintCynTokens0(videoId = '', visitorData = '', options = {}) {
 
   const forceRefresh = options.forceRefresh || options.bypassCache;
   const cookieHeader = getCookieHeader() || process.env.YT_COOKIE_HEADER || '';
-  const cacheKey = `cyn_tokens_v10_${clientKey}_${videoId}_${visitorData || 'none'}${cookieHeader ? '_auth' : ''}`;
+  const cacheKey = `cyn_tokens_v11_${clientKey}_${videoId}_${visitorData || 'none'}${cookieHeader ? '_auth' : ''}`;
   const cached = await getCachedItem(cacheKey);
 
   if (!forceRefresh && cached && cached.expiresAt && Date.now() < cached.expiresAt) {
